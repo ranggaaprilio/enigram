@@ -17,6 +17,8 @@ from enigram.adapters.driving.workspaces import WORKSPACE_HEADER
 from enigram.application.annotations import Proposal, resolve_symbol
 from enigram.application.annotations import propose_annotation as propose_note
 from enigram.application.budget import query_allowance
+from enigram.application.change_check import ChangeCheck
+from enigram.application.change_check import check_change as check_diff
 from enigram.application.changes_feed import changes_since
 from enigram.application.code_agent import answer_with_agent, repo_name
 from enigram.application.doc_conflicts import conflicts_view
@@ -772,5 +774,63 @@ def create_server(
                 for r in view["runs"]
             ],
         )
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def check_change(
+        diff: Annotated[
+            str,
+            Field(
+                description="A unified diff against the indexed commit, as `git diff` prints it, "
+                "with paths relative to the repository root."
+            ),
+        ],
+        ctx: Context[AppContext],
+        repo: Annotated[
+            str | None,
+            Field(description="The repository URL the diff is for (needed when several)."),
+        ] = None,
+        ref: Annotated[
+            str | None,
+            Field(description="The indexed branch or tag of `repo` (needed when several)."),
+        ] = None,
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> ChangeCheck:
+        """Check a code change against the team's verified notes before you commit it:
+        `violations` are notes the changed code contradicts (with the probability and why) or
+        whose symbol the change removes; `uncertain` got no clear verdict, so read them yourself.
+        Fix the change or tell the user about every violation. `skipped` lists the parts of the
+        diff that were not checked (no indexed symbol there, or the lines differ from the indexed
+        commit), so an empty result is only a pass for the symbols in `symbols`. Notes on
+        callers of a changed symbol are not checked."""
+        app = await _open(ctx, workspace, "viewer")
+        notes = notes_of(app)
+        indexed = await _repos(app, repo)
+        repos = [r for r in indexed if ref is None or (r["ref"] or None) == (ref or None)]
+        if len(repos) != 1:
+            urls = ", ".join(
+                sorted({r["url"] + (f"@{r['ref']}" if r["ref"] else "") for r in indexed})
+            )
+            raise ToolError(f"pass repo (and ref): one of {urls or 'none indexed'}")
+        if app.decider is None:
+            raise ToolError("check_change needs the decision layer (see DECISION_PROVIDER)")
+        key = _api_key(ctx)
+        cap = None
+        if app.store:  # over HTTP: the daily and per-key caps, as for a query
+            try:
+                cap = await query_allowance(app.store, app.cfg, key)
+            except BudgetExceeded as e:
+                raise ToolError(f"429: {e}") from e
+        with metered(cap, "this check") as meter:
+            try:
+                return await check_diff(app.decider, app.code_graph, notes, repos[0]["id"], diff)
+            except EnigramError as e:
+                prefix = "429: " if isinstance(e, BudgetExceeded) else ""
+                raise ToolError(f"{prefix}{e}") from e
+            finally:
+                if app.store and meter.total:
+                    await app.store.add_tokens("query", key, meter.total)
 
     return mcp

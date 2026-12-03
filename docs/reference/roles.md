@@ -122,7 +122,7 @@ argument; both are checked against the same membership as the API.
 | Tool | Minimum |
 |---|---|
 | `list_workspaces` | any valid key |
-| `query_knowledge_base`, `list_documents`, `what_changed_since`, `get_annotations`, `get_conflicts` | `viewer` |
+| `query_knowledge_base`, `list_documents`, `what_changed_since`, `get_annotations`, `get_conflicts`, `check_change` | `viewer` |
 | `add_memory`, `search_memory` | `contributor` (its own memories only) |
 | `delete_memory` | `contributor` (its own) / `maintainer` (other keys') |
 | `propose_annotation` | `contributor` (always `proposed`) |
