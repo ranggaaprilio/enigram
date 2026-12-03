@@ -2,7 +2,7 @@
 
 Rencana dibuat 2026-11-22 dari riset best practice 2024-2026 dan peta kode saat ini.
 R0, R1 dan R2a dibangun 2026-11-22; angka ada di bagian Hasil. Fase lain
-belum.
+(R2 sampai R7) tidak dikerjakan (won't do), keputusan owner 2026-12-03.
 
 ## Masalah
 
@@ -131,7 +131,7 @@ percobaan keempat di 43 soal yang sama, jadi bisa overfit. Pemilik memutuskan te
 memakainya (2026-11-22). Biaya per `search_code`: satu panggilan Voyage (sekitar 4,5k token; 9k dengan
 dokumen penuh) dan latensi p50 sekitar 0,45 detik.
 
-### R2: reranker untuk dokumen (ditunda, K6)
+### R2: reranker untuk dokumen (won't do, 2026-12-03)
 
 - Isi `rerank_model_func` LightRAG dengan Voyage `rerank-2.5` (kunci Voyage sudah ada),
   lalu `enable_rerank=True`.
@@ -142,14 +142,14 @@ dokumen penuh) dan latensi p50 sekitar 0,45 detik.
 Bukti: di uji Anthropic Contextual Retrieval, reranker menurunkan kegagalan top-20 dari 2,9% ke
 1,9% (sekitar -34% relatif). Tambahan latensi sekitar 100-300 ms per query.
 
-### R3: `input_type` untuk embedding dokumen
+### R3: `input_type` untuk embedding dokumen (won't do, 2026-12-03)
 
 Kirim `input_type="document"` saat index dan `"query"` saat mencari, sama seperti jalur kode
 (`application/code_embeddings.py:76`). Vektor dokumen berubah, jadi manifest akan meminta
 re-index penuh; gabungkan re-index ini dengan R4 kalau R4 disetujui. Belum ada angka publik
 yang saya temukan, jadi hasilnya harus diukur sendiri.
 
-### R4: contextual retrieval untuk chunk dokumen
+### R4: contextual retrieval untuk chunk dokumen (won't do, 2026-12-03)
 
 - Sebelum insert, LLM menulis 50-100 token konteks per chunk: posisi chunk dalam dokumen dan
   apa yang dibahasnya. Konteks ditambahkan di depan teks chunk (setelah heading path).
@@ -164,7 +164,7 @@ dengan prompt caching); dengan DeepSeek harus dihitung ulang.
 Efek samping: teks chunk yang lebih panjang juga dibaca saat ekstraksi entity LightRAG, jadi
 biaya ekstraksi ikut naik.
 
-### R5: full-text + RRF untuk dokumen (bersyarat)
+### R5: full-text + RRF untuk dokumen (won't do, 2026-12-03)
 
 LightRAG tidak punya kanal BM25. Kalau setelah R2-R4 `context_recall` dokumen masih rendah
 untuk soal yang memakai istilah persis (nama fitur, kode error, angka), tambahkan:
@@ -175,7 +175,7 @@ untuk soal yang memakai istilah persis (nama fitur, kode error, angka), tambahka
 Hanya berlaku untuk `STORAGE_BACKEND=postgres`. Elastic melaporkan RRF +18% nDCG@10 di atas
 BM25 saja di BEIR, dan hasilnya tidak pernah lebih buruk dari BM25.
 
-### R6: graph dokumen (bersyarat)
+### R6: graph dokumen (won't do, 2026-12-03)
 
 Mulai dari ablation di R0: `mix` vs `naive` di golden-docs.
 
@@ -187,7 +187,7 @@ Mulai dari ablation di R0: `mix` vs `naive` di golden-docs.
      berupa usulan di Inbox, bukan merge langsung.
   2. Coba gleaning pass, ukur entity yang bertambah vs biaya ekstraksi.
 
-### R7: retrieval ulang saat bukti lemah
+### R7: retrieval ulang saat bukti lemah (won't do, 2026-12-03)
 
 Pola CRAG (arXiv 2401.15884, +7 poin di PopQA): kalau `answerable` atau verifikasi per kalimat
 menyatakan bukti lemah, agent mencari lagi dengan query yang diubah, bukan hanya mencatat
@@ -206,6 +206,8 @@ dikerjakan setelah gate itu lulus.
 | R5 | full-text + RRF dokumen | hanya kalau R2-R4 belum cukup |
 | R6 | entity resolution | hanya kalau `mix` > `naive` di R0 |
 | R7 | retrieval ulang | setelah gate answer-verification |
+
+R2 sampai R7 tidak dikerjakan (won't do), keputusan owner 2026-12-03.
 
 Satu PR per baris, tidak di-stack. Setiap PR mencatat run id eval di bagian "Hasil" di bawah.
 

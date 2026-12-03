@@ -2,6 +2,7 @@
 
 Rencana dibuat 2026-11-19. Revisi kedua 2026-11-19: cakupan diubah dari "repo seperti
 proshop_mern" menjadi repo JavaScript secara umum (keputusan owner). Belum diimplementasikan.
+J5 dengan LLM (index dan mini check proshop) tidak dikerjakan (won't do), keputusan owner 2026-12-03.
 
 Tanda di dokumen ini: **(diuji)** berarti dijalankan pada fungsi sidecar yang ada
 (`fileSymbols`, `buildEdges`, `express.detect`, `generic.roots`) dengan project ts-morph tanpa
@@ -323,7 +324,7 @@ Satu PR per fase dari `main`, tidak bertumpuk. J0 tidak mengubah kode produk.
 | J2 Modul | Aturan penugasan fungsi, `exported` (ESM dan CJS), edge untuk `module.exports = { }`, edge `imports` dari `require`, pemetaan workspace, tebakan folder untuk alias, `imports_resolved_share`, pemeriksaan `owningSymbol` | `npm test`: `fixture-js` (ESM, `export { a, b }`) dan `fixture-cjs` (`exports.x`, `module.exports = { }`, `prototype`, `require`). Fixture workspace (dua paket yang saling import dengan nama paket). Pada repo ukur: angka target di tabel Ukuran berhasil; `affected_files` diuji pada proshop (ESM) dan node-express-boilerplate (CJS) |
 | J3 Entry point | Chain `route()`, Express CJS | `npm test` pada fixture ESM dan CJS. Daftar route proshop dan node-express-boilerplate ditulis di test dan ditemukan |
 | J4 API | **Selesai 2026-11-19** (D10 tidak di belakang flag, disetujui owner). Flag `CODE_JAVASCRIPT`, `is_js_repo`, ekstensi JS di `repo_limits` dan `git_blob_shas` (termasuk untuk jalur TS, D10), repo JS tanpa Postgres dilewati dengan pesan, pesan untuk graph kosong, teks error dan docs (termasuk tabel cakupan) | pytest: deteksi (TS saja, JS saja, campuran, Markdown + `package.json` tanpa JS, flag mati), `git_blob_shas` dengan `.js`, repo JS tanpa graph backend tidak error |
-| J5 Ukur | **Bagian tanpa LLM selesai 2026-11-19:** prompt menyebut JavaScript, `AGENT_VERSION` 3.8, `read_ts_files` menjadi `read_code_files` (golden TS tetap lulus semua), mini check proshop di `eval/golden-proshop.yaml` (draft Claude, belum dicek owner; D12 owner: proshop saja). Temuan: `export default x` untuk const memberi `exported: false` (`generateToken`). Index dengan LLM menunggu persetujuan owner. Isi awal: Index tiap repo ukur dengan LLM, mini check, prompt + `AGENT_VERSION`, perluas `read_ts_files` ke JS, jalankan ulang golden TS split `dev` | Angka per repo di bagian Hasil. Golden TS `dev` tidak turun dari 10/10 |
+| J5 Ukur | **Bagian tanpa LLM selesai 2026-11-19:** prompt menyebut JavaScript, `AGENT_VERSION` 3.8, `read_ts_files` menjadi `read_code_files` (golden TS tetap lulus semua), mini check proshop di `eval/golden-proshop.yaml` (draft Claude, belum dicek owner; D12 owner: proshop saja). Temuan: `export default x` untuk const memberi `exported: false` (`generateToken`). Index dengan LLM tidak dikerjakan (won't do), keputusan owner 2026-12-03. Isi awal: Index tiap repo ukur dengan LLM, mini check, prompt + `AGENT_VERSION`, perluas `read_ts_files` ke JS, jalankan ulang golden TS split `dev` | Angka per repo di bagian Hasil. Golden TS `dev` tidak turun dari 10/10 |
 
 ## Kumpulan repo ukur (J0)
 
@@ -549,4 +550,4 @@ Tanpa `--javascript`, webpack dan axios sama dengan sebelum J3.
 
 ### J4–J5
 
-Belum ada.
+Belum ada. J5 dengan LLM tidak dikerjakan (won't do), keputusan owner 2026-12-03, jadi tidak akan ada angka.

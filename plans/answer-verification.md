@@ -4,7 +4,7 @@ Rencana dibuat 2026-11-09, direvisi 2026-11-18 (konteks kode diperbarui, celah d
 V1, V2 dan V3 sudah dibangun (2026-11-18); V2+V3 mati secara default (`VERIFY_ANSWERS`). Dari
 V4 baru sebagian yang dibangun (2026-11-18): tanda `verified`/`unverified` dan hitungan per
 jawaban, mati secara default (`VERIFY_BADGES`). Mode strict, badge `contradicted` dan
-`confidence`/`level` belum, menunggu pengukuran.
+`confidence`/`level` tidak dikerjakan (won't do), keputusan owner 2026-12-03; pengukuran gate (label klaim manusia) juga.
 
 ## Masalah
 
@@ -204,6 +204,8 @@ batas, kalimat dibagi ke beberapa request. Tidak ada kalimat yang dilewati diam-
 
 ### V4: badge, mode strict, confidence
 
+Sisa V4 (mode strict, `contradicted`, `confidence`/`level`) tidak dikerjakan (won't do), keputusan owner 2026-12-03.
+
 **Verdict per kalimat:**
 
 | Kondisi | Verdict |
@@ -336,11 +338,13 @@ sekarang `3.6` sejak V1). Kalau tidak, cache eval akan menyembunyikan perubahann
 |---|---|---|---|
 | V1 (dibangun) | Cek kutipan, hapus tag tulisan LLM, aturan kalimat pendek, `extra.citations` | tidak | ya |
 | V2+V3 (dibangun) | Teks sumber dan verdict per kalimat, hanya dicatat di trace, `VERIFY_ANSWERS` (default off) | Jev | ya (tidak mengubah jawaban) |
-| V4a | Badge verdict di web, `confidence`/`coverage`/`level` di API, Chat dan MCP | — | setelah gate lolos |
-| V4b | Mode strict | — | setelah gate strict lolos |
+| V4a | Badge verdict di web, `confidence`/`coverage`/`level` di API, Chat dan MCP | — | tidak dikerjakan (won't do, 2026-12-03) |
+| V4b | Mode strict | — | tidak dikerjakan (won't do, 2026-12-03) |
 
 Langkah berikutnya bukan kode: jalankan pengukuran di atas dengan `VERIFY_ANSWERS=on` dan
 `DECISION_PROVIDER=jev`, lalu putuskan gate. V4 baru dikerjakan setelah itu.
+
+Pengukuran dan sisa V4 tidak dikerjakan (won't do), keputusan owner 2026-12-03.
 
 ## Keputusan untuk pemilik
 
