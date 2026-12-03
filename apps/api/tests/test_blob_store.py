@@ -77,7 +77,9 @@ def test_bootstrap_uses_the_bucket(cfg, monkeypatch):
 
 
 def test_blob_url_is_required(clean_env, monkeypatch):
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-key-not-real")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.deepseek.com")
+    monkeypatch.setenv("LLM_API_KEY", "ds-key-not-real")
+    monkeypatch.setenv("LLM_MODEL", "deepseek-flash")
     monkeypatch.setenv("VOYAGE_API_KEY", "vo-key-not-real")
     monkeypatch.delenv("BLOB_URL")
     with pytest.raises(EnigramError, match="BLOB_URL is required"):

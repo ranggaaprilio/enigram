@@ -59,6 +59,7 @@ If long calls time out, start `claude` with a higher `MCP_TOOL_TIMEOUT` (millise
 | `what_changed_since` | Symbols and notes changed since a date or commit | `viewer` |
 | `get_annotations` | The notes on one symbol | `viewer` |
 | `get_conflicts` | Notes and documents that contradict the code | `viewer` |
+| `check_change` | The verified notes a diff would break | `viewer` |
 | `add_memory`, `search_memory`, `delete_memory` | The agent's own memory (HTTP only) | `contributor` |
 | `propose_annotation` | Propose a note for a person to review | `contributor` |
 
@@ -117,7 +118,7 @@ uv run python apps/api/scripts/memory_latency.py --notes 200 --searches 50
 
 ## Trust metadata: changes, notes, conflicts
 
-With an indexed repository, four tools give an agent trust
+With an indexed repository, five tools give an agent trust
 metadata, not just text.
 
 ### `what_changed_since(since, repo?)`
@@ -156,6 +157,29 @@ probability), plus when detection last ran (`runs` empty = never).
 
 The document matches are automatic and often wrong; the tool tells the agent to read the cited
 code first.
+
+:::
+
+### `check_change(diff, repo?, ref?)`
+
+Checks a change before it is committed. `diff` is a unified diff against the indexed commit, as
+`git diff` prints it. Each indexed symbol the diff touches is rebuilt as the diff leaves it, and
+the decision layer reads every `verified` note on that symbol against the new code.
+
+- `violations`: notes the changed code contradicts, with the probability and the reason, and
+  notes whose symbol the change removes.
+- `uncertain`: notes without a clear verdict.
+- `skipped`: parts of the diff that were not checked, because no indexed symbol is at those lines
+  or the lines differ from the indexed commit (re-index, or diff against the indexed commit).
+- `symbols`, `checked`, `not_checked`: the symbols that were mapped, the notes read, and the
+  notes over the limit of 20 per call.
+
+Nothing is stored. It needs the decision layer and spends query tokens (one decision per note).
+
+:::caution
+
+An empty `violations` is a pass only for the symbols in `symbols`. Notes on callers of a changed
+symbol, on entities and on documents are not checked, and the verdicts are a model's.
 
 :::
 

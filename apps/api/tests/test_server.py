@@ -3,15 +3,17 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 import pytest
-from code_fakes import FakeAnnotations, FakeCodeGraph, FakeConflicts
+from code_fakes import FakeAnnotations, FakeCodeGraph, FakeConflicts, FakeDecider, noul
 from manifest_files import save_manifest
 from mcp import Client
+from test_change_check import DISCOUNT, DROP_CHECK, TAX
 from test_query import FakeRag
 from test_worker import FakeJobStore
 
 from enigram.adapters.driven import lightrag_engine
 from enigram.adapters.driving import mcp_server
 from enigram.adapters.driving.mcp_server import AppContext, create_server
+from enigram.application.ports import ParsedGraph
 from enigram.domain.errors import EnigramError
 from enigram.domain.memory import Memory, MemorySearch
 
@@ -122,6 +124,7 @@ async def test_lists_tools_without_ctx_in_schema(cfg, fake_rag):
         "get_annotations",
         "propose_annotation",
         "get_conflicts",
+        "check_change",
     ]
     assert tools[0].input_schema.get("properties", {}) == {}
     tools = tools[1:]
@@ -430,6 +433,53 @@ async def test_propose_and_lookup_errors_are_tool_errors(cfg):
     assert missing_matches.is_error and "No symbol 'Router.matches' in the indexed" in (
         missing_matches.content[0].text
     )
+
+
+async def test_check_change(cfg):
+    graph = FakeCodeGraph(ParsedGraph([DISCOUNT, TAX], [], [], {}))
+    notes = FakeAnnotations()
+    fields = {"target_kind": "symbol", "target_ref": DISCOUNT.id, "repo_id": 1}
+    await notes.create(
+        {**fields, "text": "Never above 30%.", "author": "a", "owner": "a", "status": "verified"},
+        "a",
+    )
+
+    def world(decider):
+        @asynccontextmanager
+        async def lifespan(server):
+            engine = lightrag_engine.LightRagEngine(FakeRag())
+            yield AppContext(engine=engine, code_graph=graph, notes=notes, decider=decider)
+
+        return create_server(cfg, lifespan=lifespan)
+
+    async with Client(world(FakeDecider({"conflict": noul(0.95)}))) as client:
+        found = await client.call_tool("check_change", {"diff": DROP_CHECK})
+        not_a_diff = await client.call_tool("check_change", {"diff": "hello"})
+        other_repo = await client.call_tool(
+            "check_change", {"diff": DROP_CHECK, "repo": "https://x/y"}
+        )
+    async with Client(world(None)) as client:
+        no_decider = await client.call_tool("check_change", {"diff": DROP_CHECK})
+
+    assert found.structured_content == {
+        "symbols": [DISCOUNT.id],
+        "violations": [
+            {
+                "note_id": 1,
+                "symbol": DISCOUNT.id,
+                "text": "Never above 30%.",
+                "p": 0.95,
+                "reason": "Fake reason.",
+            }
+        ],
+        "uncertain": [],
+        "skipped": [],
+        "checked": 1,
+        "not_checked": 0,
+    }
+    assert not_a_diff.is_error and "No hunks in the diff" in not_a_diff.content[0].text
+    assert other_repo.is_error and "is not indexed" in other_repo.content[0].text
+    assert no_decider.is_error and "decision layer" in no_decider.content[0].text
 
 
 async def test_what_changed_since(cfg):
