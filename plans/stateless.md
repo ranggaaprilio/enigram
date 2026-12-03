@@ -2,6 +2,7 @@
 
 Rencana dibuat 2026-11-22 dari peta kode saat ini. S1, S2, S3 dan S4 dibangun 2026-11-22 (lihat
 bagiannya); fase lain belum.
+S5 dan penggabungan `docker-compose.stateless.yml` ke compose utama tidak dikerjakan (won't do), keputusan owner 2026-12-03.
 Path kode relatif ke `apps/api/src/enigram/`.
 
 ## Masalah
@@ -155,7 +156,7 @@ dan log menunjukkan satu clone. Ulangi pertanyaan: tidak ada clone kedua.
 - Test: `tests/test_store_on_demand.py` (repo `file://` lokal). Unit test lain memakai
   `prepare_store` palsu (conftest), supaya tidak ada git atau jaringan.
 
-### S5: Worker lebih dari satu (hanya kalau D5 = ya)
+### S5: Worker lebih dari satu (won't do, 2026-12-03)
 
 - Ganti lock global dengan klaim job `SELECT ... FOR UPDATE SKIP LOCKED` dan advisory lock per
   workspace, karena index LightRAG satu workspace tetap harus ditulis satu per satu.

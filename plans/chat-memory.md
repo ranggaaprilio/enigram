@@ -245,7 +245,8 @@ Dua PR berurutan, **tidak bertumpuk**. PR 2 dibuat dari `main` setelah PR 1 merg
 - Dukungan banyak penyedia (endpoint yang kompatibel dengan OpenAI, model lokal, embedding selain
   Voyage) ada di rencana terpisah: [llm-providers](llm-providers.md). Helper `extra_body` di
   Bagian A dibuat di PR 1 rencana itu.
-- **D6. Migrasi lanjutan `ChatModel.complete`.** Setelah PR 2, apakah `ChatModel.complete`
+- **D6. Migrasi lanjutan `ChatModel.complete`.** Tidak dikerjakan (won't do), keputusan owner
+  2026-12-03. Setelah PR 2, apakah `ChatModel.complete`
   (rewrite, guard, judge) juga dipindah ke Pydantic AI?
   - Ya: semua panggilan LLM lewat satu jalur, dan dukungan banyak penyedia dari Pydantic AI
     (OpenAI, Anthropic, Gemini, Ollama) benar-benar terpakai. Perlu rencana dan gate akurasi

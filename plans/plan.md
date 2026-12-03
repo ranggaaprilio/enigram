@@ -11,23 +11,23 @@ Per 2026-11-08 malam.
 |---|---|---|
 | 1 Repo private | Selesai | #31 |
 | 2 RBAC R1–R4 (peran, key multi-workspace, web sadar peran, login OIDC) | Selesai; Keycloak lokal untuk mencoba login | #32–#34, #36, #37, #51 |
-| 3 Sesi PM/QA | **Belum** (di tangan pemilik; login per orang sudah bisa) | — |
+| 3 Sesi PM/QA | **Tidak dikerjakan (won't do)**, keputusan owner 2026-12-03 | — |
 | 4 UI U1–U4 (sidebar, pola halaman, palet ⌘K, aksesibilitas) | Selesai | #35, #39, #43, #48 |
 | 5 Note A1–A3 (form baru, Knowledge + Inbox, duplikat dan bulk) | Selesai | #38, #40, #42 |
 | 6 Dashboard D1–D3; Dashboard jadi halaman awal | Selesai | #44–#47, #52, #53 |
 | 7 Memory M1–M2 (M3 tercakup test M1) | Selesai | #49, #50 |
 | 8 Chat multi-agent | C1 selesai (#55, #56); C2 empat agent dan `@mention` (#57); Ask digabung ke Chat (agent Auto, #58); Selesai: C3 panel (#59); C4 agent kustom (#60) | #55–#60 |
-| 9 Monorepo | Sidecar dan deteksi selesai; flow summary repo ini belum dijalankan (butuh index dengan LLM) | — |
+| 9 Monorepo | Sidecar dan deteksi selesai; flow summary repo ini tidak dikerjakan (won't do), keputusan owner 2026-12-03 | — |
 | 10 Hapus note | Selesai | #29 |
 | 11 Keputusan tertunda | Selesai; bobot note per tipe di prompt diukur 2026-11-08 (lihat bagian 11) | #54 |
 | 12 Perbaikan kecil Code | Selesai | #30 |
-| 13 Adapter framework lain | Express selesai; BullMQ, Convex, Next Pages Router menunggu repo nyata | — |
-| 14 Fase 7 evaluasi penuh | Belum; paling akhir | — |
-| 15 Rilis OSS (non-kode) | Belum, di tangan pemilik | — |
+| 13 Adapter framework lain | Express selesai; BullMQ, Convex, Next Pages Router tidak dikerjakan (won't do), keputusan owner 2026-12-03 | — |
+| 14 Fase 7 evaluasi penuh | **Tidak dikerjakan (won't do)**, keputusan owner 2026-12-03 | — |
+| 15 Rilis OSS (non-kode) | **Tidak dikerjakan (won't do)**, keputusan owner 2026-12-03 | — |
 
 | PRD | Status |
 |---|---|
-| Enigram code knowledge (`enigram-code-knowledge.prd.md`) | Fase 0–6 selesai; **fase 7 (evaluasi penuh) belum** |
+| Enigram code knowledge (`enigram-code-knowledge.prd.md`) | Fase 0–6 selesai; fase 7 (evaluasi penuh) tidak dikerjakan (won't do), keputusan owner 2026-12-03 |
 | Code page human annotation (`code-page-human-annotation.prd.md`) | Fase 1–6 selesai (fase 5 Mode File: PR #26) |
 | Workspace selection (`workspace-selection.prd.md`) | Fase 1–4 selesai; RSS dengan 3 engine belum diukur |
 
@@ -188,6 +188,8 @@ PM/QA (item 3) lebih bermakna setelah R1–R3, karena PM/QA masuk sebagai `contr
 sebagai satu aktor `web`.
 
 ## 3. Sesi uji Code page dengan PM/QA
+
+**Tidak dikerjakan (won't do)**, keputusan owner 2026-12-03.
 
 **Masalah.** Syarat sukses fase 2 PRD Code page ("PM/QA mau dan bisa menganotasi") belum diuji
 dengan orang sungguhan; fiturnya sudah ada.
@@ -644,6 +646,8 @@ mutu jawaban agent kustom (bergantung pada teks fokus dari admin).
 
 ## 9. Monorepo dan `tsconfig.json` di luar root
 
+Sisa item ini (flow summary repo ini) tidak dikerjakan (won't do), keputusan owner 2026-12-03.
+
 **Masalah.** Code graph hanya dibuat bila ada `tsconfig.json` di root repo; monorepo
 (`apps/web/tsconfig.json`, `packages/*/tsconfig.json`) hanya mendapat index Markdown.
 
@@ -710,6 +714,8 @@ oleh kode. Prompt code agent naik 35 token (299 → 334), `AGENT_VERSION` 3.4.
 
 ## 13. Adapter framework lain
 
+Sisa item ini (BullMQ, Convex, Next Pages Router) tidak dikerjakan (won't do), keputusan owner 2026-12-03.
+
 Sekarang ada Nest, Next.js App Router dan fallback generik. Kandidat berikutnya: Express
 (`router.*`), BullMQ (worker), Convex (query/mutation), Next.js Pages Router. Pilih berdasarkan repo
 yang benar-benar akan dipakai.
@@ -730,6 +736,8 @@ variabel atau regex, middleware (`auth.required`) sebagai edge seperti `guarded_
 
 ## 14. Fase 7: evaluasi penuh
 
+**Tidak dikerjakan (won't do)**, keputusan owner 2026-12-03.
+
 **Tujuan.** Vonis Key Hypothesis PRD utama: PASS, FAIL, atau INSUFFICIENT DATA.
 
 **Lingkup (dari PRD).** Index tag `eval-v1`; split `verdict` (40 pertanyaan `behavior`) dijawab oleh
@@ -744,6 +752,8 @@ index ulang dulu keempat dokumen Kestrel (sumber di `data/backup-before-phase1`)
 **Kenapa terakhir.** Paling mahal, dan hasilnya lebih bermakna setelah item 1–13 stabil.
 
 ## 15. Persiapan rilis OSS (non-kode)
+
+**Tidak dikerjakan (won't do)**, keputusan owner 2026-12-03.
 
 - Pernyataan tertulis dari Hubexo soal kepemilikan kode.
 - Entitas penerima CLA (pribadi atau badan usaha) dan tes CLA dengan akun kedua.
