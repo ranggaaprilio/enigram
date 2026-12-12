@@ -23,6 +23,8 @@ SYMBOL_KINDS = (
     "constructor",
     "accessor",
     "variable",
+    "table",  # from the repository's SQL files (application/ddl_index.py), not the sidecar
+    "column",
 )
 EDGE_KINDS = (
     "calls",
@@ -32,6 +34,7 @@ EDGE_KINDS = (
     "extends",
     "implements",
     "reads_env",
+    "references",  # a foreign-key column to its table (application/ddl_index.py)
     "guarded_by",
     "intercepted_by",
     "module_imports",
@@ -120,7 +123,7 @@ class CodeCitation:
 # Same shape as domain/normalize.py's _CODE_CITATION, so the blind normaliser strips what the
 # answerers write.
 CITATION = re.compile(
-    rf"(?P<file>{CODE_PATH}\.(?:ts|tsx|js|jsx|mjs|cjs|cts|mts|json|md))"
+    rf"(?P<file>{CODE_PATH}\.(?:ts|tsx|js|jsx|mjs|cjs|cts|mts|json|md|sql))"
     r":(?P<start>\d+)(?:-(?P<end>\d+))?@(?P<sha>[0-9a-f]{7,40})"
 )
 

@@ -351,6 +351,46 @@ Dari `auto_ontology/pii_detection/` diambil **aturannya saja**:
 D1 dan D2 tidak bergantung pada S1-S3. Kalau S0 menunjukkan SQL mentah sedikit, D1-D2 tetap
 bisa dikerjakan sendiri.
 
+### Hasil S0 (2026-12-12)
+
+Grep dan skrip sqlglot sekali pakai (tidak di repo), tanpa token:
+
+| | umami | nestjs-boilerplate | proshop |
+|---|---|---|---|
+| ORM | Prisma + ClickHouse | TypeORM + Mongoose | Mongoose |
+| DDL `.sql` | 27 migrasi Prisma + `db/clickhouse/schema.sql` | tidak ada (13 string DDL di 1 migrasi TypeORM `.ts`) | tidak ada |
+| SQL mentah di kode | 124 template `rawQuery`; 105 ter-parse dengan placeholder `${…}` sederhana | 0 | 0 |
+| Panggilan ORM | 149 (Prisma) | 65 | 3 model |
+
+Keputusan owner 2026-12-12: lanjut D1 untuk pola seperti umami. Fitur 4 tanpa S4 hanya berguna untuk
+repo dengan migrasi `.sql` dan SQL mentah.
+
+### Status D1 (2026-12-12): diimplementasikan di branch `feat/ddl-index`
+
+`application/ddl_index.py`, dipanggil `index_code` sebelum redaksi; `table`/`column` di
+`SYMBOL_KINDS`, `references` di `EDGE_KINDS`, `.sql` di regex sitasi; dependensi `sqlglot==30.40.0`.
+
+- **Gerbang lulus:** pada umami, 29 tabel dan 259 kolom Postgres cocok persis dengan
+  `schema.prisma`; 11 tabel ClickHouse dari `schema.sql`; 0 unresolved, 10 unparsed (projection
+  ClickHouse).
+- Retrieval umami (43 pertanyaan dev) tidak berubah: recall@6 0.798, recall@20 0.868, MRR 0.737
+  sebelum dan sesudah; simbol DDL tidak masuk 6 teratas pertanyaan perilaku. Pertanyaan skema
+  menemukannya ("which table stores revenue" → `revenue` di urutan 1).
+- Index ulang umami: 0 token LLM (ringkasan dari cache), 472 embedding baru.
+
+Beda dari rencana:
+
+- `sqlglot_extractor.py` **tidak disalin** di D1: ia untuk query, bukan DDL. DDL dibaca langsung
+  dengan sqlglot. Penyalinan dipindah ke S2.
+- Folder `migrations` yang foldernya juga memuat file `.sql` skema dilewati
+  (`db/clickhouse/migrations` di umami): migrasi itu meng-upgrade instalasi lama dari basis yang
+  tidak ada di repo, dan hasilnya tabel sementara (`website_event_new`).
+- `RENAME TABLE` ditangani sendiri: sqlglot mem-parse-nya sebagai `Command`.
+- Umami memakai `relationMode = "prisma"`, jadi hampir tidak ada FK di DDL (1 edge
+  `references`). Relasinya hanya di `schema.prisma` (wilayah S4).
+- Tabel disimpan sebagai simbol di graph kode (opsi pertama di Desain): jenis simbol tidak
+  dibatasi di Postgres maupun web.
+
 ### Risiko
 
 - **Tinggi:** repo sasaran memakai ORM, jadi SQL mentahnya sedikit. S0 menjawab ini.
