@@ -715,6 +715,14 @@ function SymbolPanel({
               {e.kind} · {e.route}
             </Badge>
           ))}
+          {/* plans/ontology-features.md D2: a SQL column whose name marks it as personal data */}
+          {view.symbol.decorators
+            .filter((d) => d.startsWith('pii:'))
+            .map((d) => (
+              <Badge key={d} variant="outline" title="The column name marks it as personal data">
+                PII · {d.slice(4).replace(/_/g, ' ')}
+              </Badge>
+            ))}
           <span className={cn('[overflow-wrap:anywhere]', muted)}>{view.location}</span>
         </div>
       </div>

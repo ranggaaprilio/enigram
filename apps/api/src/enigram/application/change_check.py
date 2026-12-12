@@ -10,6 +10,7 @@ from enigram.application.conflicts import check_conflict
 from enigram.application.ports import AnnotationRepository, CodeGraphRepository, DecisionProvider
 from enigram.domain.code import CodeSymbol
 from enigram.domain.errors import EnigramError
+from enigram.domain.pii import PII_PREFIX
 from enigram.domain.secrets import redact
 
 DIFF_MAX_CHARS = 200_000
@@ -50,12 +51,19 @@ class NoteHit:
     reason: str | None
 
 
+@dataclass(frozen=True)
+class PiiHit:
+    symbol: str  # a column symbol id the diff touches
+    category: str  # what the PII rules call it (email_address, credential, ...)
+
+
 @dataclass
 class ChangeCheck:
     symbols: list[str] = field(default_factory=list)  # the indexed symbols the diff touches
     violations: list[NoteHit] = field(default_factory=list)
     uncertain: list[NoteHit] = field(default_factory=list)  # no clear verdict: read the note
     skipped: list[Skipped] = field(default_factory=list)  # parts of the diff that were not checked
+    pii: list[PiiHit] = field(default_factory=list)  # touched columns the PII rules mark: a warning
     checked: int = 0  # notes the decision layer read
     not_checked: int = 0  # notes over MAX_NOTES
 
@@ -192,7 +200,8 @@ async def check_change(
     repo_id: int,
     diff: str,
 ) -> ChangeCheck:
-    """The verified notes on the symbols `diff` touches that the changed code contradicts."""
+    """The verified notes on the symbols `diff` touches that the changed code contradicts, and the
+    touched columns marked as PII."""
     if len(diff) > DIFF_MAX_CHARS:
         raise EnigramError(f"The diff is over {DIFF_MAX_CHARS:,} characters; send it in parts")
     hunks = parse_diff(diff)
@@ -200,6 +209,12 @@ async def check_change(
     symbols = [s for s in await graph.symbols_in_repo(repo_id) if s.file in files]
     changed, skipped = apply_hunks(symbols, hunks)
     result = ChangeCheck(symbols=[c.symbol.id for c in changed], skipped=skipped)
+    result.pii = [
+        PiiHit(c.symbol.id, d.removeprefix(PII_PREFIX))
+        for c in changed
+        for d in c.symbol.decorators
+        if d.startswith(PII_PREFIX)
+    ]
     found = await notes.for_symbols(repo_id, result.symbols)
     for c in changed:
         for note in found.get(c.symbol.id, []):

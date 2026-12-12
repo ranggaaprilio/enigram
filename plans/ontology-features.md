@@ -391,6 +391,35 @@ Beda dari rencana:
 - Tabel disimpan sebagai simbol di graph kode (opsi pertama di Desain): jenis simbol tidak
   dibatasi di Postgres maupun web.
 
+### Status D2 (2026-12-12): diimplementasikan di branch `feat/pii-rules`
+
+`rules.py` dan `models.py` disalin ke `domain/pii/` (header SPDX dipertahankan, hanya path impor
+yang diubah, atribusi di `docs/project/third-party-licenses.md`). Kolom yang dinilai PII dengan
+keyakinan ≥ 0.9 mendapat decorator `pii:<kategori>`. Tanda itu terlihat oleh agent (`lookup`),
+tampil sebagai badge di halaman simbol, dan muncul di field baru `pii` pada `check_change`.
+
+- **Tes:** 39 kasus aturan dari `test_detector.py` mereka lulus, ditambah tes indeks DDL,
+  `check_change`, dan web.
+- **Umami: 3 dari 432 kolom ditandai** (`user.user_id` identifier, `user.password` credential,
+  `error_issue.fingerprint` biometric). `fingerprint` **salah**: isinya hash pengelompokan error.
+  Yang terlewat: `user.username`, `user.display_name`, `two_factor_auth.secret`, dan `user_id`
+  di tabel selain `user`. Aturan sengaja ketat (nama harus utuh, kolom samar butuh tabel orang).
+  Penilaian owner belum dilakukan.
+- `check_change` sungguhan di umami: diff pada baris `password` menghasilkan
+  `pii: [user.password, credential]`.
+- Retrieval umami tidak berubah (recall@6 0.798).
+
+Beda dari rencana:
+
+- **Status `proposed` yang bisa diubah manusia belum dibuat.** Tanda hanya dari aturan, dihitung
+  ulang setiap index. Mengubahnya butuh tempat simpan baru; ditunda sampai owner menilai tanda.
+- Keputusan owner 4 (bagian PII) diasumsikan sesuai usul: peringatan saja, tidak ada yang
+  disembunyikan dari role mana pun.
+- Perbaikan D1: kolom kini diletakkan di barisnya sendiri dengan teks sumber sebagai body. Dulu
+  kolom memakai seluruh baris `CREATE TABLE` dengan body SQL buatan sqlglot, sehingga
+  `check_change` selalu menganggapnya *drifted* dan melewatinya. Body tabel kini juga teks sumber
+  utuh per baris.
+
 ### Risiko
 
 - **Tinggi:** repo sasaran memakai ORM, jadi SQL mentahnya sedikit. S0 menjawab ini.

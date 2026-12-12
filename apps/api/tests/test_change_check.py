@@ -211,3 +211,29 @@ async def test_check_change_refuses_an_oversized_diff():
 
     with pytest.raises(EnigramError, match="send it in parts"):
         await check_change(FakeDecider(), graph, notes, 1, "x" * 200_001)
+
+
+async def test_check_change_warns_about_touched_pii_columns():
+    sql = "prisma/migrations/01_init/migration.sql"
+    email = sym(
+        "user.email",
+        kind="column",
+        file=sql,
+        lines=(3, 3),
+        body='    "email" VARCHAR(255),',
+        decorators=("pii:email_address",),
+    )
+    theme = sym("user.theme", kind="column", file=sql, lines=(4, 4), body='    "theme" TEXT')
+    graph = FakeCodeGraph(ParsedGraph([email, theme], [], [], {}))
+    diff = _diff(
+        "@@ -3,2 +3,2 @@",
+        '-    "email" VARCHAR(255),',
+        '+    "email" VARCHAR(320),',
+        '     "theme" TEXT',
+        file=sql,
+    )
+
+    result = await check_change(FakeDecider({}), graph, FakeAnnotations(), 1, diff)
+
+    assert result.symbols == [email.id]
+    assert [(p.symbol, p.category) for p in result.pii] == [(email.id, "email_address")]

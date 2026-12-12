@@ -505,6 +505,7 @@ async def test_check_change(cfg):
         ],
         "uncertain": [],
         "skipped": [],
+        "pii": [],
         "checked": 1,
         "not_checked": 0,
     }

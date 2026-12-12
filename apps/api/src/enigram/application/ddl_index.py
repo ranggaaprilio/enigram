@@ -22,6 +22,7 @@ from sqlglot.errors import SqlglotError
 from sqlglot.tokens import TokenType
 
 from enigram.domain.code import CodeEdge, CodeSymbol
+from enigram.domain.pii import pii_mark
 
 log = logging.getLogger(__name__)
 # sqlglot warns once per statement it falls back on (ClickHouse projections, ...); the report
@@ -61,7 +62,8 @@ class _Statement:
     file: str
     start: int
     end: int
-    text: str
+    text: str  # from the first token to the last, what sqlglot parses
+    lines: tuple[str, ...] = ()  # the whole source lines start..end, what a symbol stores
 
 
 def dialect_of(path: str) -> str:
@@ -101,14 +103,17 @@ def statements(text: str, file: str, dialect: str) -> list[_Statement]:
     try:
         tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(text)
     except SqlglotError:
-        return [_Statement(file, 1, text.count("\n") + 1, text)] if text.strip() else []
+        whole = tuple(text.split("\n"))
+        return [_Statement(file, 1, len(whole), text, whole)] if text.strip() else []
+    source = text.split("\n")
     out, current = [], []
     for token in [*tokens, None]:
         if token is None or token.token_type == TokenType.SEMICOLON:
             if current:
                 first, last = current[0], current[-1]
                 body = text[first.start : last.end + 1]
-                out.append(_Statement(file, first.line, last.line, body))
+                lines = tuple(source[first.line - 1 : last.line])
+                out.append(_Statement(file, first.line, last.line, body, lines))
             current = []
         else:
             current.append(token)
@@ -125,6 +130,14 @@ def _column(col: exp.ColumnDef, st: _Statement, dialect: str) -> _Column:
     kinds = [c.args.get("kind") for c in col.args.get("constraints") or []]
     ref = next((k for k in kinds if isinstance(k, exp.Reference)), None)
     dtype = col.args.get("kind")
+    # The column's own line (sqlglot counts from the statement's first line), so a citation and
+    # check_change point at it rather than at the whole CREATE TABLE.
+    line = col.this.meta.get("line") if isinstance(col.this, exp.Expr) else None
+    if line and line <= len(st.lines):
+        start = end = st.start + line - 1
+        body = st.lines[line - 1]
+    else:
+        start, end, body = st.start, st.end, "\n".join(st.lines)
     return _Column(
         name=col.name,
         type=dtype.sql(dialect) if dtype is not None else "",
@@ -132,9 +145,9 @@ def _column(col: exp.ColumnDef, st: _Statement, dialect: str) -> _Column:
         primary=any(isinstance(k, exp.PrimaryKeyColumnConstraint) for k in kinds),
         references=_name(ref.find(exp.Table)) if ref else "",
         file=st.file,
-        start=st.start,
-        end=st.end,
-        body=col.sql(dialect),
+        start=start,
+        end=end,
+        body=body,
     )
 
 
@@ -182,7 +195,7 @@ def apply(tables: dict[str, _Table], tree: exp.Expr, st: _Statement, dialect: st
         name = _name(target if isinstance(target, exp.Table) else tree.find(exp.Table))
         if not name or (tree.args.get("exists") and name in tables):
             return bool(name)
-        table = _Table(name, st.file, st.start, st.end, st.text)
+        table = _Table(name, st.file, st.start, st.end, "\n".join(st.lines))
         for node in schema.expressions if isinstance(schema, exp.Schema) else []:
             if isinstance(node, exp.ColumnDef):
                 table.columns[node.name] = _column(node, st, dialect)
@@ -271,6 +284,8 @@ def to_graph(tables: dict[str, _Table]) -> tuple[list[CodeSymbol], list[CodeEdge
         for c in t.columns.values():
             col_id = f"{t.file}#{name}.{c.name}"
             col_sig = _signature(_Table(name, t.file, 0, 0, "", {c.name: c}))
+            mark = pii_mark(name, c.name)
+            marks = (mark,) if mark else ()
             symbols.append(
                 CodeSymbol(
                     id=col_id,
@@ -281,10 +296,11 @@ def to_graph(tables: dict[str, _Table]) -> tuple[list[CodeSymbol], list[CodeEdge
                     line_end=c.end,
                     body_hash=_hash(c.body, col_sig),
                     exported=True,
-                    decorators=(),
+                    decorators=marks,
                     signature=col_sig,
                     body=c.body,
                     parent=ids[name],
+                    decorators_text=marks,
                 )
             )
             if c.references:
@@ -333,6 +349,7 @@ def index_ddl(root: Path) -> tuple[list[CodeSymbol], list[CodeEdge], dict[str, A
         edges += e
     report["tables"] = sum(s.kind == "table" for s in symbols)
     report["columns"] = sum(s.kind == "column" for s in symbols)
+    report["pii_columns"] = sum(s.kind == "column" and bool(s.decorators) for s in symbols)
     if report["files"]:
         log.info("[ddl] %s", report)
     return symbols, edges, report
