@@ -19,14 +19,14 @@ Dependensi baru hanya `sqlglot` (MIT).
 
 | # | Fitur | Yang diambil | Yang sudah ada di enigram | Ukuran |
 |---|---|---|---|---|
-| 1 | Cek keterjawaban sebelum menjawab | Pola: penilaian cakupan tanpa LLM | abstain guard setelah jawaban (`application/abstain.py`) | kecil |
+| 1 | Cek keterjawaban sebelum menjawab | Pola: penilaian cakupan tanpa LLM | abstain guard setelah jawaban (`application/abstain.py`) | kecil — **dihentikan** (A0 gagal, lihat di bawah) |
 | 2 | `check_readiness` di MCP | Pola | status di `/setup`, hanya owner lewat HTTP (`application/setup.py`) | sangat kecil |
 | 3 | Glosarium istilah bisnis | Prompt, aturan sanitasi, model sertifikasi | belum ada | sedang-besar |
 | 4 | Indeks DDL, peta kode ke tabel, tanda PII | **Kode**: `sqlglot_extractor.py`, `unresolved_columns.py`, `pii_detection/rules.py` | edge `reads_env` di `tools/ts-graph`; DDL belum diindeks sama sekali | sedang |
 | 5 | Note dari chat, PR, dan commit | Teknik ekstraksi dan verifikasi | `propose_annotation`, Inbox, chat memory | sedang |
 | 6 | Pagar di loop agent (opsional) | Pola | belum diperiksa menyeluruh | kecil |
 
-Urutan pengerjaan: **2 → 1 → 4 → 3 → 5**, fitur 6 kapan saja.
+Urutan pengerjaan: **2 → 1 → 4 → 3 → 5**, fitur 6 kapan saja. Status 2026-12-12: fitur 2 selesai (PR #104), fitur 1 dihentikan setelah A0 (PR #105); berikutnya fitur 4.
 
 - Fitur 2 selesai dalam satu PR kecil dan tidak punya gerbang ukur.
 - Fitur 1 murah setelah desainnya berubah (lihat di bawah).
@@ -96,6 +96,29 @@ pencarian.
 | A0 | Skrip eval: pecah → cari → hitung `coverage`, untuk pertanyaan `unanswerable` dan contoh `behavior` di split dev. Cari ambang jarak | Satu ambang memisahkan kedua kelompok. Gagal → berhenti |
 | A1 | `answerability.py`, tool MCP, `tests/test_answerability.py` (model palsu) | Tes hijau |
 | A2 | Flag `CHECK_ANSWERABLE` (pola `VERIFY_ANSWERS` di `config.py`), langkah awal di `chat.answer_as`, pencatatan | Uji manual di UI |
+
+### Hasil A0 (2026-12-12): gerbang gagal, fitur 1 dihentikan
+
+Keputusan owner 2026-12-12: fitur 1 berhenti; kode ukurnya disimpan (PR #105) supaya bisa diulang,
+misalnya dengan model embedding lain. A1 dan A2 tidak dikerjakan.
+
+Perintah: `enigram golden answerability`. Skor pertanyaan = similarity frasa terendah (aturan
+auto-ontology); pemecah frasa `deepseek-flash`, embedding kode `voyage-code-4`.
+
+| Repo | Bisa dijawab vs tidak | AUC (min / rata-rata / maks frasa) | Akurasi terbaik | Terpisah |
+|---|---|---|---|---|
+| nestjs-boilerplate `eval-v1` (workspace lokal `a0`) | 10 `behavior` dev vs 10 `unanswerable` | 0.58 / 0.75 / 0.75 | 0.60 | tidak |
+| umami `eval-v1` | 43 `behavior` dev vs 10 (`eval/golden-umami-unanswerable.yaml`) | 0.603 / 0.64 / 0.663 | 0.811 (= tebak semua bisa dijawab) | tidak |
+
+- Similarity frasa pendek terhadap embedding kode rendah dan acak di kedua kelompok (sekitar
+  −0.02 sampai 0.38): "Postgres version" 0.24 pada pertanyaan yang tidak bisa dijawab, "purchase
+  amounts" −0.02 pada yang bisa.
+- Pemecah frasa juga menghasilkan kata generik ("checks", "decide", "link") yang menjatuhkan skor
+  pertanyaan yang bisa dijawab.
+- Aturan rata-rata/maks dipilih setelah melihat hasil, jadi bukan bukti.
+- Sisi dokumen tidak diukur: dokumen `golden-docs.yaml` tidak ada di index lokal, dan
+  meng-index dokumen butuh S3.
+- Pertanyaan `unanswerable` umami ditulis Claude dan belum direview owner.
 
 ### Risiko
 
