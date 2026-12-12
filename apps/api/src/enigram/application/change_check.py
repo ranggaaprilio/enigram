@@ -15,6 +15,7 @@ from enigram.domain.secrets import redact
 
 DIFF_MAX_CHARS = 200_000
 MAX_NOTES = 20  # decisions per call; the rest is counted in `not_checked`
+MAX_TABLE_USERS = 20  # per touched table
 REMOVED = "The change removes this symbol, so the note loses its target."
 NO_SYMBOL = "no indexed symbol at these lines"
 DRIFTED = "the lines differ from the indexed commit"
@@ -57,6 +58,13 @@ class PiiHit:
     category: str  # what the PII rules call it (email_address, credential, ...)
 
 
+@dataclass(frozen=True)
+class TableUse:
+    table: str  # a table symbol the diff touches (itself or one of its columns)
+    symbol: str  # a symbol whose SQL reads or writes it
+    kind: str  # reads_table | writes_table
+
+
 @dataclass
 class ChangeCheck:
     symbols: list[str] = field(default_factory=list)  # the indexed symbols the diff touches
@@ -64,6 +72,7 @@ class ChangeCheck:
     uncertain: list[NoteHit] = field(default_factory=list)  # no clear verdict: read the note
     skipped: list[Skipped] = field(default_factory=list)  # parts of the diff that were not checked
     pii: list[PiiHit] = field(default_factory=list)  # touched columns the PII rules mark: a warning
+    table_users: list[TableUse] = field(default_factory=list)  # code that uses a touched table
     checked: int = 0  # notes the decision layer read
     not_checked: int = 0  # notes over MAX_NOTES
 
@@ -215,6 +224,13 @@ async def check_change(
         for d in c.symbol.decorators
         if d.startswith(PII_PREFIX)
     ]
+    touched = sorted(
+        {c.symbol.id for c in changed if c.symbol.kind == "table"}
+        | {c.symbol.parent for c in changed if c.symbol.kind == "column" and c.symbol.parent}
+    )
+    for table in touched:
+        uses = await graph.edges_to(repo_id, table, ("writes_table", "reads_table"))
+        result.table_users += [TableUse(table, e.src, e.kind) for e, _ in uses[:MAX_TABLE_USERS]]
     found = await notes.for_symbols(repo_id, result.symbols)
     for c in changed:
         for note in found.get(c.symbol.id, []):

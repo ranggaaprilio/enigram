@@ -834,7 +834,9 @@ def create_server(
         diff that were not checked (no indexed symbol there, or the lines differ from the indexed
         commit), so an empty result is only a pass for the symbols in `symbols`. Notes on
         callers of a changed symbol are not checked. `pii` lists the touched SQL columns whose
-        names mark them as personal data (email, password, ...): mention them to the user."""
+        names mark them as personal data (email, password, ...): mention them to the user.
+        `table_users` lists, for each SQL table the diff touches (a migration), the code whose
+        SQL reads or writes it: check those still match the new schema."""
         app = await _open(ctx, workspace, "viewer")
         notes = notes_of(app)
         indexed = await _repos(app, repo)

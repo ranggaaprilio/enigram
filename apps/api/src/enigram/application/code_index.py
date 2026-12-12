@@ -23,6 +23,7 @@ from enigram.application.ports import (
     Deps,
     ParsedGraph,
 )
+from enigram.application.sql_tables import table_edges
 from enigram.application.staleness import check_repo
 from enigram.config import Config
 from enigram.domain.code import CodeFile
@@ -205,11 +206,13 @@ async def index_code(
     parsed = await asyncio.to_thread(deps.code_parser().parse, root)
     # The tables and columns of the repository's SQL files join the graph before redaction.
     tables, references, ddl = await asyncio.to_thread(index_ddl, root)
+    # And which of those tables the code's SQL strings read and write (application/sql_tables.py).
+    uses, sql = await asyncio.to_thread(table_edges, parsed.sql, tables)
     parsed = ParsedGraph(
         [*parsed.symbols, *tables],
-        [*parsed.edges, *references],
+        [*parsed.edges, *references, *uses],
         parsed.entrypoints,
-        {**parsed.report, "ddl": ddl},
+        {**parsed.report, "ddl": ddl, "sql": sql},
     )
     parsed, redacted = redact_graph(parsed)
     previous = await graph_repo.get_repo(url, ref)
@@ -247,6 +250,7 @@ async def index_code(
         "calls_in_repo_share": report.get("calls_in_repo_share"),
         "entrypoints": len(parsed.entrypoints),
         "ddl": report.get("ddl"),
+        "sql": report.get("sql"),
         "adapters": report.get("adapters"),
         "unmatched_frameworks": report.get("unmatched_frameworks"),
         "fallback": report.get("fallback"),

@@ -166,6 +166,17 @@ When no adapter matches anything, `lib/entrypoints/generic.mjs` adds `root` rows
 `generic`, route = the name): exported top-level functions that nothing in the repository calls
 and that call at least one repository symbol.
 
+### `sql.jsonl`
+
+`{"symbol", "file", "line", "callee", "parts", "holes"}`, one row per SQL string a repository
+function passes to a known call: `rawQuery`, `query`, `execute`, `raw`, `sql`, and Prisma's
+`$queryRaw`, `$executeRaw`, `$queryRawUnsafe` and `$executeRawUnsafe`, called or as a template tag.
+Only text that starts like SQL (`select`, `insert`, `update`, `delete`, `with`, ...) counts.
+`symbol` is the function, method or variable around the call, and `callee` the call as written
+(`prisma.$queryRaw`). `parts` are the literal pieces of the string and `holes` the `${...}`
+expressions between them (`parts` has one more entry than `holes`). The SQL is not parsed here;
+enigram parses it (`application/sql_tables.py`).
+
 ### `report.json`
 
 ```json

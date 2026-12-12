@@ -12,7 +12,12 @@ from pathlib import Path
 
 from enigram.application.ports import ParsedGraph
 from enigram.config import Config
-from enigram.domain.code import parse_edge_row, parse_entrypoint_row, parse_symbol_row
+from enigram.domain.code import (
+    parse_edge_row,
+    parse_entrypoint_row,
+    parse_sql_row,
+    parse_symbol_row,
+)
 from enigram.domain.errors import EnigramError
 
 log = logging.getLogger(__name__)
@@ -78,6 +83,8 @@ class TsGraphSidecar:
                     parse_entrypoint_row(r) for r in _rows(out_dir / "entrypoints.jsonl")
                 ]
                 report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+                sql_file = out_dir / "sql.jsonl"  # absent from a sidecar older than S1
+                sql = [parse_sql_row(r) for r in _rows(sql_file)] if sql_file.exists() else []
             except (OSError, json.JSONDecodeError) as e:
                 raise EnigramError(f"ts-graph wrote unreadable output: {e}") from e
         log.info(
@@ -87,4 +94,4 @@ class TsGraphSidecar:
             len(entrypoints),
             time.perf_counter() - start,
         )
-        return ParsedGraph(symbols, edges, entrypoints, report)
+        return ParsedGraph(symbols, edges, entrypoints, report, sql)

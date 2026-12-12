@@ -825,3 +825,43 @@ test("outside: a package.json symlinked to a file outside the repository is not 
   fs.symlinkSync(path.join(outside, "package.json"), path.join(dir, "package.json"));
   assert.deepEqual(buildGraph(dir, { diagnostics: false }).report.unmatched_frameworks, []);
 });
+
+const SQL_TSCONFIG = JSON.stringify({ compilerOptions: { strict: true }, include: ["src/**/*"] });
+
+test("sql: SQL text passed to known calls, with its holes and enclosing symbol", () => {
+  const dir = tmpRepo({
+    "tsconfig.json": SQL_TSCONFIG,
+    "src/stats.ts": [
+      "declare const prisma: any;",
+      "declare function rawQuery(sql: string, params?: object): Promise<unknown>;",
+      "export async function stats(websiteId: string, filter: string) {",
+      "  const inner = () => rawQuery(`select count(*) from website_event where website_id = {{websiteId::uuid}} ${filter}`);",
+      "  await prisma.$queryRaw`SELECT 1 FROM session WHERE id = ${websiteId}`;",
+      "  await rawQuery('delete from report where report_id = {{id}}', { id: websiteId });",
+      "  await rawQuery(`users`); // not SQL text",
+      "  return inner();",
+      "}",
+      "export const notSql = (q: { query(s: string): void }) => q.query('pageviews');",
+    ].join("\n"),
+  });
+  const g = buildGraph(dir, { diagnostics: false });
+  assert.deepEqual(g.sql, [
+    {
+      symbol: "src/stats.ts#stats", file: "src/stats.ts", line: 4, callee: "rawQuery",
+      parts: ["select count(*) from website_event where website_id = {{websiteId::uuid}} ", ""], holes: ["filter"],
+    },
+    {
+      symbol: "src/stats.ts#stats", file: "src/stats.ts", line: 5, callee: "prisma.$queryRaw",
+      parts: ["SELECT 1 FROM session WHERE id = ", ""], holes: ["websiteId"],
+    },
+    {
+      symbol: "src/stats.ts#stats", file: "src/stats.ts", line: 6, callee: "rawQuery",
+      parts: ["delete from report where report_id = {{id}}"], holes: [],
+    },
+  ]);
+  assert.ok(!("sql" in g.report), "the report keeps its shape");
+});
+
+test("sql: the old fixtures have no SQL rows", () => {
+  for (const name of OLD_FIXTURES) assert.deepEqual(buildGraph(path.join(HERE, name), { diagnostics: false }).sql, [], name);
+});
