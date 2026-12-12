@@ -243,6 +243,68 @@ khusus database relasional.
 | G3 | Retrieval: istilah `verified` memaku simbol tertaut di `search_ranking`; tool MCP | recall@6 di set umami tidak turun, dan naik pada pertanyaan G0 |
 | G4 | Halaman Glosarium di web (shadcn, pola halaman Knowledge) | Uji manual |
 
+### Hasil G0 (2026-12-12)
+
+`enigram golden retrieval --file eval/golden-umami.yaml --split dev`: recall@6 0.798, recall@20
+0.868, MRR 0.737 (sama dengan baseline; `data/reports/retrieval-20261212-160753.*`). 15 dari 43
+soal kehilangan minimal satu simbol bukti di 6 besar. Klasifikasi oleh Claude (belum dicek
+owner):
+
+| Penyebab | Soal | Contoh |
+|---|---|---|
+| **Beda kosakata** (istilah di pertanyaan tidak ada di nama atau teks simbol) | **4**: u03, u21, u22, u34 | u22 "custom properties" → `saveEventData`; u34 "data sebelum tanggal tertentu tidak tampil" → `setWebsiteDate` (reset date); u21 "identify visitor + profile fields" → `saveSessionData`/`saveSessionLink`; u03 "visitor tanpa cookie, kapan visit baru" → `getSalt` |
+| Satu lompatan lewat helper atau pemanggil (`runQuery`, `fetchWebsite`, `consumeErrorQuota`, `getCloudTeamLimit`, `pagedQuery`, handler `POST`) | 8: u02, u06, u08, u26, u33, u35, u36, u23 | u08 `getWebsiteStats` ketemu, `runQuery` yang memilih database tidak |
+| Kata cocok tapi kalah ranking dari simbol mirip | 2: u14, u32 | u14 `canDelete*` memenuhi 6 besar, `ROLE_PERMISSIONS` di peringkat 7-20 |
+| Bukti sebenarnya ada di 6 besar (nama `GET` ganda) | 1: u17 | |
+
+Batas atas manfaat glosarium: kalau keempat soal itu menemukan semua bukti yang hilang,
+recall@6 naik dari 0.798 ke sekitar 0.860 (+2,67 bukti dari 43 soal). Itu hanya kalau istilahnya
+sudah ditulis dan disetujui manusia lebih dulu. Lompatan lewat helper (penyebab terbanyak) tidak
+dibantu glosarium.
+
+**Keputusan owner (2026-12-12):** glosarium **tanpa retrieval**: G1 (data + API), G2 (draft
+LLM ke Inbox), G4 (halaman web), plus tool MCP `search_terms`/`get_term` untuk agent. G3
+(istilah memaku simbol di `search_ranking`) tidak dibangun. Istilah disetujui maintainer ke atas.
+Token boleh dipakai untuk satu run gerbang G2 di umami dengan batas.
+
+### Hasil G1 + G2 (2026-12-12)
+
+Dibangun (G1): `domain/term.py`, port `TermRepository`, `adapters/driven/postgres_terms.py`,
+`application/glossary.py`, route `GET/POST /terms`, `GET/PATCH/DELETE /terms/{id}`, tool MCP
+`search_terms` dan `get_term`. Penyimpangan dari desain:
+
+- **Satu tabel `terms`**, tautan dan sinonim sebagai JSONB, bukan tabel `term_links`. Tanpa
+  G3 tidak ada query yang menggabungkan tautan antar istilah.
+- **Tanpa staleness tautan** (`body_hash` saat disetujui). Ditunda sampai ada kebutuhan.
+- **Tautan hanya `symbol` dan `document`.** Flow diwakili simbol entry point-nya.
+- **Persetujuan di halaman Glosarium, bukan Inbox.** Istilah `proposed` diverifikasi di sana.
+- Kontributor membuat `proposed`; maintainer membuat `verified` (kecuali minta `proposed`).
+  Hanya maintainer yang mengubah status, mengedit istilah yang tidak lagi `proposed`, atau
+  menghapus.
+
+Dibangun (G2): `application/term_drafts.py` + `enigram terms draft --repo URL [--ref]
+[--limit 150] [--dry-run]`. Flow dibaca 15 per panggilan, maksimal 6 istilah per batch, aturan
+sanitasi auto-ontology (nama kosong → nama simbol + `fallback`, sinonim harus tertulis di
+summary, nama yang sudah ada di glosarium dilewati, merge per nama sesuai urutan batch).
+
+Run gerbang (dry-run, umami `eval-v1`, 150 dari 286 flow berurutan route, DeepSeek): 10 batch,
+0 gagal, **43 draft**, 0 fallback, 45.022 token masuk / 3.262 keluar. Penilaian Claude (belum
+dicek owner):
+
+- **istilah bisnis yang berguna: ~31** (team owner, share link, reset date, view-only role,
+  team access code, white label, cloud mode, error issue, segment, ...);
+- **lemah: ~12**: tumpang tindih (share / share link / share page; session / session profile),
+  nama komponen UI (upgrade placeholder), atau teknis (query filters, 4 varian "event data");
+- **sinonim terlalu umum di ~4 istilah** ("team settings" juga: team; "attribution model"
+  juga: model, type, step). Aturan "tertulis di summary" tidak menyaring kata umum.
+- Terhadap soal G0: "reset date" muncul tapi deskripsinya terlalu sempit (hanya data error);
+  "custom properties", "identify" dan "salt" tidak muncul. 136 flow sisanya tidak dibaca.
+
+Dibangun (G4): tab **Glossary** di halaman Knowledge (`/knowledge?tab=glossary`): cari, filter
+status, istilah baru (kontributor: usulan), Verify / Reject / Edit / Delete sesuai peran,
+tautan simbol membuka Explore. Tautan belum bisa diedit dari web (hanya lewat API). Uji manual
+di browser belum dilakukan.
+
 ### Risiko
 
 - **Tinggi:** draft berisik. Aturan "satu istilah per tabel" teruji untuk tabel; "satu per
@@ -585,6 +647,77 @@ masuk fase di bawah.
 | N2 | Sumber chat: flag `CHAT_NOTES`, saran di UI, `via="chat"` | Uji manual: saran → proposal → Inbox |
 | N3 | Sumber git: perintah CLI yang membaca `git log` dan mengusulkan note | Owner menilai usulan dari satu repo |
 
+### Hasil N0 (2026-12-12)
+
+- **Chat:** 5 giliran pengguna tersimpan di instance lokal, semuanya pertanyaan. Tidak ada
+  pernyataan yang layak jadi note. Sampelnya terlalu kecil untuk angka, tapi sejalan dengan
+  risiko di bawah.
+- **Git, umami (fork, 300 commit terakhir tanpa merge):** 38 commit punya badan pesan (>40
+  karakter). Menurut penilaian Claude, 24 di antaranya memuat penjelasan perilaku atau keputusan
+  yang masih berlaku dan layak jadi note (8% dari commit). Contoh:
+  - `9e73f455`: `/q/[slug]` dan `/p/[slug]` disajikan dari Redis per slug selama 24 jam; update
+    dan delete harus menghapus kuncinya.
+  - `162487ec`: rate limiting dihapus dari endpoint OAuth dan MCP karena itu urusan
+    infrastruktur (reverse proxy, CDN).
+  - `0929ec00`: sesi dari `/api/auth/sso` berlaku 24 jam; sesi tanpa window tercatat tidak
+    diperpanjang.
+  - `51d63044`: nama window `umami.disabled` hanya dihormati di dalam frame.
+  - `a40b4180`: 2FA dimatikan kalau `TWO_FACTOR_ENCRYPTION_KEY` tidak diset.
+
+  Yang tidak layak: bump dependensi, tes, terjemahan, dan format. Upstream umami serupa (36 dari
+  300 commit punya badan pesan), jadi fork tidak bias oleh commit yang ditulis AI (hanya 6 dari
+  300 di fork).
+- **Git, nestjs-boilerplate (upstream brocoders, 300 commit):** 162 commit dari bot
+  dependensi, 6 punya badan pesan, semuanya bump dependensi atau revert. **0 kandidat.**
+
+Kesimpulan sementara: sumber chat belum terbukti berguna; sumber git berguna untuk repo yang
+pesan commit-nya menjelaskan "kenapa" (umami), dan kosong untuk repo yang tidak (nestjs).
+**Keputusan owner (2026-12-12):** lanjut dengan **sumber git saja**: N1 (ekstraktor) dan N3
+(perintah CLI). Sumber chat (N2) ditunda sampai ada bukti berguna. Usulan masuk Inbox sebagai
+`proposed`, disetujui maintainer ke atas. Token boleh dipakai untuk satu run gerbang N3 di umami
+dengan batas.
+
+### Hasil N1 + N3 (2026-12-12)
+
+Dibangun: `application/note_mining.py` (N1: kutipan verbatim ≥24 karakter di tepat satu
+passage, passage dalam tag `<passage>`, cek kedua supported/unsupported/absent, target dari
+daftar berlabel, pertanyaan dibuang) dan `application/git_notes.py` + `enigram annotations
+mine-git --repo URL [--ref] [--limit 100] [--dry-run]` (N3: commit dari store repo agent,
+badan pesan ≥40 karakter, bukan bot dependensi; target = simbol kode di file yang disentuh;
+note `proposed`, via `git`, menyebut commit dan kutipannya; commit yang sudah diusulkan
+(termasuk yang ditolak) tidak diusulkan lagi). Sumber chat (N2) tidak dibangun.
+
+Run gerbang (dry-run, umami `eval-v1`, 100 commit terakhir, DeepSeek): 10 commit dibaca, 2
+tanpa simbol terindeks, **24 usulan**, 0 tidak terkonfirmasi cek, 20 panggilan, 8.601 token
+masuk / 2.404 keluar. Penilaian Claude (belum dicek owner):
+
+- **benar dan berguna: 13** (misalnya `updateLink`: update harus menghapus kunci cache slug
+  lama dan baru; `AdminTeamsTable`: owner dicari lewat role team-owner, bukan urutan baris;
+  `clickhouseQuery`: alias argMax menutupi kolom asli di WHERE);
+- **salah sebagai pernyataan masa kini: 2**: menggambarkan bug yang diperbaiki commit itu
+  sendiri ("OTP input tidak difokus setelah login");
+- **tidak berguna: 9**: deskripsi perubahan, duplikat dalam satu commit (DataGrid dapat 5
+  usulan dari satu commit), atau hal sepele (autofocus username).
+
+Presisi berguna 13/24 (54%).
+
+**Run kedua (2026-12-12, atas izin owner):** batas 3 usulan per panggilan (dari 5) dan prompt
+yang melarang menyatakan bug sebelum perbaikan sebagai keadaan sekarang. Sama-sama 100 commit,
+10 dibaca, 20 panggilan, 8.994 token masuk / 1.930 keluar. **17 usulan**: berguna 9, salah 0,
+tidak berguna 8 (sepele seperti autofocus username, duplikat dalam satu commit, deskripsi).
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Usulan | 24 | 17 |
+| Berguna | 13 (54%) | 9 (53%) |
+| Salah (keadaan sebelum perbaikan) | 2 | **0** |
+| Tidak berguna | 9 | 8 |
+
+Usulan salah hilang, dan beban review turun 7 item. Tapi 4 usulan berguna ikut hilang:
+commit cache Redis (`9e73f455`) turun dari 4 usulan ke 1 (hilang "slug lama dan baru dihapus"),
+dan commit owner tim (`2de95fd3`) tidak menghasilkan usulan sama sekali. Presisi tidak naik.
+Kode memakai versi run 2.
+
 ### Risiko
 
 - **Tinggi:** sumber chat kemungkinan jarang terpakai, karena kebanyakan giliran pengguna
@@ -609,6 +742,22 @@ Sebelum direncanakan, periksa dulu `application/pydantic_loop.py` dan `code_agen
 panggilan berulang memang terjadi di trace eval, dan berapa token yang terbuang. Kalau jarang,
 fitur ini tidak dikerjakan. Pembuangan sitasi yang tidak valid sudah ada
 (`domain/citations.py`).
+
+### Hasil pengukuran (2026-12-12): fitur 6 dihentikan
+
+Diukur pada 337 jawaban agent yang tersimpan di `data/eval` (file `answers-*.json` dan
+`agent-cache/`, 2.509 panggilan tool) dan 11 trace lokal (98 panggilan):
+
+- **Panggilan yang persis sama (tool dan argumen): 0.** Pola utama auto-ontology tidak punya
+  sasaran di enigram.
+- Tool dan target sama, argumen berbeda: 191. Sebagian besar sah: `grep` dengan pola sama di
+  glob lain (104) dan `read_file` pada rentang baris lain (79).
+- `read_file` yang membaca ulang baris yang sudah dibaca: 31 panggilan, 76.898 dari 4.461.257
+  karakter hasil tool (1,7%).
+- 4 panggilan `search_code`/`find_symbol` diulang setelah argumen `repo` yang salah
+  (`...@eval-v1 70ae60dbb609`). Terlalu jarang untuk pagar.
+
+Sesuai aturan di atas ("kalau jarang, fitur ini tidak dikerjakan"), fitur 6 tidak dibangun.
 
 ---
 

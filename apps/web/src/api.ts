@@ -160,7 +160,7 @@ export interface Annotation {
   verify_by: string | null
   created_at: string
   updated_at: string
-  via: 'api' | 'mcp' // mcp: an agent's proposal; only another verifier key may approve it
+  via: 'api' | 'mcp' | 'git' // mcp: an agent's proposal; only another verifier key may approve it; git: from a commit message
   question: string | null // the question an MCP proposal answers
   memory_id: number | null // the agent memory it was promoted from
   note_type: NoteType
@@ -628,6 +628,60 @@ export const patchAnnotation = (id: number, body: AnnotationPatch) =>
 
 export const deleteAnnotation = (id: number) =>
   request<null>(`/annotations/${id}`, { method: 'DELETE' })
+
+// The glossary (plans/ontology-features.md, feature 3): business terms, their synonyms and where
+// they live. Drafts (`enigram terms draft`) and contributors' terms are `proposed`; a maintainer
+// verifies, rejects, edits a checked term or deletes one.
+export type TermStatus = 'proposed' | 'verified' | 'rejected'
+
+export interface TermLink {
+  kind: 'symbol' | 'document'
+  ref: string // a symbol id (file#qualified_name) or a document name
+  repo_id: number | null
+  method: 'human' | 'name_match' | 'llm_pick'
+}
+
+export interface Term {
+  id: number
+  name: string
+  description: string
+  synonyms: string[]
+  status: TermStatus
+  generation_status: 'ok' | 'fallback'
+  links: TermLink[]
+  author: string
+  verified_by: string | null
+  verified_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface TermPatch {
+  name?: string
+  description?: string
+  synonyms?: string[]
+  status?: TermStatus
+}
+
+export function listTerms(params: { q?: string; status?: TermStatus }) {
+  const query = new URLSearchParams()
+  if (params.q) query.set('q', params.q)
+  if (params.status) query.set('status', params.status)
+  const qs = query.toString()
+  return request<Term[]>(`/terms${qs ? `?${qs}` : ''}`)
+}
+
+export const createTerm = (body: { name: string; description: string; synonyms: string[] }) =>
+  sendJson<Term>('/terms', body)
+
+export const patchTerm = (id: number, body: TermPatch) =>
+  request<Term>(`/terms/${id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+
+export const deleteTerm = (id: number) => request<null>(`/terms/${id}`, { method: 'DELETE' })
 
 export const listRepos = () => request<RepoRow[]>('/repos')
 

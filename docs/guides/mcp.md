@@ -60,6 +60,8 @@ If long calls time out, start `claude` with a higher `MCP_TOOL_TIMEOUT` (millise
 | `get_annotations` | The notes on one symbol | `viewer` |
 | `get_conflicts` | Notes and documents that contradict the code | `viewer` |
 | `check_change` | The verified notes a diff would break | `viewer` |
+| `search_terms` | Glossary terms matching a word, with where they live | `viewer` |
+| `get_term` | One glossary term by name | `viewer` |
 | `check_readiness` | Whether the workspace can answer yet, and why not | `viewer` |
 | `add_memory`, `search_memory`, `delete_memory` | The agent's own memory (HTTP only) | `contributor` |
 | `propose_annotation` | Propose a note for a person to review | `contributor` |
@@ -189,6 +191,14 @@ An empty `violations` is a pass only for the symbols in `symbols`. Notes on call
 symbol, on entities and on documents are not checked, and the verdicts are a model's.
 
 :::
+
+### `search_terms(query)` and `get_term(name)`
+
+The team's glossary (Knowledge → Glossary): business terms with their meaning, synonyms and the
+symbols and documents they live in, verified first. An agent uses it when a question's words do
+not appear in the code ("custom properties" may be `saveEventData`). A `proposed` term is an
+unchecked draft; `get_term` does not serve rejected ones. The glossary does not change how
+`search_code` ranks.
 
 ### `check_readiness()`
 

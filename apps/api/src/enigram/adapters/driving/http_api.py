@@ -71,6 +71,7 @@ from enigram.application.dashboard import (
 )
 from enigram.application.doc_conflicts import conflicts_view
 from enigram.application.documents import documents_overview
+from enigram.application.glossary import NewTerm, change_term, create_term, delete_term
 from enigram.application.indexing import source_names
 from enigram.application.login import (
     end_session,
@@ -262,6 +263,35 @@ class AnnotationPatch(BaseModel):
 
     @model_validator(mode="after")
     def _changes_something(self) -> "AnnotationPatch":
+        if not self.model_fields_set:
+            raise ValueError("Give at least one field to change")
+        return self
+
+
+class TermLinkBody(BaseModel):
+    kind: Literal["symbol", "document"]
+    ref: Name  # a symbol id ("<file>#<qualified_name>") or a document name
+    repo_id: int | None = None  # symbol links only
+    method: Literal["human", "name_match", "llm_pick"] = "human"
+
+
+class TermCreate(BaseModel):
+    name: Name
+    description: str = ""
+    synonyms: list[str] = []
+    links: list[TermLinkBody] = []
+    proposed: bool = False  # stay a proposal even for a maintainer
+
+
+class TermPatch(BaseModel):
+    name: Name | None = None
+    description: str | None = None
+    synonyms: list[str] | None = None
+    links: list[TermLinkBody] | None = None
+    status: Literal["proposed", "verified", "rejected"] | None = None
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> "TermPatch":
         if not self.model_fields_set:
             raise ValueError("Give at least one field to change")
         return self
@@ -1383,6 +1413,61 @@ def create_app(
     ) -> None:
         try:
             await delete_annotation(ws.notes, annotation_id, _actor(request), _role(request))
+        except EnigramError as e:
+            raise _raise_http(e) from e
+
+    @app.get("/terms")
+    async def list_terms(
+        ws: Viewer,
+        status: Literal["proposed", "verified", "rejected"] | None = None,
+        q: str = "",
+        limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    ) -> list[dict[str, Any]]:
+        """The glossary: verified terms first, rejected ones only by status."""
+        found = await (await ws.deps.new_terms(ws.store)).list(status=status, q=q, limit=limit)
+        return [jsonable_encoder(asdict(t)) for t in found]
+
+    @app.get("/terms/{term_id}")
+    async def get_term_route(ws: Viewer, term_id: int) -> dict[str, Any]:
+        term = await (await ws.deps.new_terms(ws.store)).get(term_id)
+        if term is None:
+            raise HTTPException(404, f"No term {term_id}")
+        return jsonable_encoder(asdict(term))
+
+    @app.post("/terms", status_code=201)
+    async def create_term_route(ws: Contributor, request: Request, body: TermCreate) -> Any:
+        new = NewTerm(
+            body.name,
+            body.description,
+            tuple(body.synonyms),
+            tuple(link.model_dump() for link in body.links),
+            body.proposed,
+        )
+        terms = await ws.deps.new_terms(ws.store)
+        try:
+            term = await create_term(ws.code_graph, terms, new, _actor(request), _role(request))
+        except EnigramError as e:
+            raise _raise_http(e) from e
+        return jsonable_encoder(asdict(term))
+
+    @app.patch("/terms/{term_id}")
+    async def patch_term_route(
+        ws: Contributor, request: Request, term_id: int, body: TermPatch
+    ) -> dict[str, Any]:
+        changes = body.model_dump(exclude_unset=True)
+        terms = await ws.deps.new_terms(ws.store)
+        try:
+            term = await change_term(
+                ws.code_graph, terms, term_id, changes, _actor(request), _role(request)
+            )
+        except EnigramError as e:
+            raise _raise_http(e) from e
+        return jsonable_encoder(asdict(term))
+
+    @app.delete("/terms/{term_id}", status_code=204)
+    async def delete_term_route(ws: Maintainer, request: Request, term_id: int) -> None:
+        try:
+            await delete_term(await ws.deps.new_terms(ws.store), term_id, _actor(request))
         except EnigramError as e:
             raise _raise_http(e) from e
 

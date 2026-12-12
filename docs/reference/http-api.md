@@ -92,6 +92,16 @@ A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens cou
 | `GET /conflicts?repo=<id>` | The stored docs-vs-code contradictions |
 | `POST /conflicts/detect` `{"url", "ref"?}` | Queue [docs-vs-code detection](../guides/mcp.md#docs-vs-code-detection) |
 
+## Glossary
+
+| Endpoint | Does |
+|---|---|
+| `GET /terms?status=&q=&limit=` | Business terms, verified first (`rejected` only when asked for); `q` matches the name, a synonym or the description |
+| `POST /terms` `{"name", "description"?, "synonyms"?, "links"?, "proposed"?}` | Create a term (201); a link is `{"kind": "symbol" \| "document", "ref", "repo_id"?, "method"?}`; 422 when the name (any case, any status) is taken |
+| `GET /terms/{id}` | One term |
+| `PATCH /terms/{id}` `{"name"?, "description"?, "synonyms"?, "links"?, "status"?}` | Edit, verify or reject a term (403 when the key may not) |
+| `DELETE /terms/{id}` | Delete a term (204) |
+
 ## Graph
 
 | Endpoint | Does |

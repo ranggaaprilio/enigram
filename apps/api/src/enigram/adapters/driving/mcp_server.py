@@ -35,6 +35,7 @@ from enigram.application.ports import (
     JobRepository,
     KnowledgeEngine,
     MemoryRepository,
+    TermRepository,
 )
 from enigram.application.querying import answer_question
 from enigram.application.readiness import readiness
@@ -53,6 +54,7 @@ from enigram.domain.answer import QUERY_MODE, ContextChunk, Source
 from enigram.domain.budget import BudgetExceeded, metered
 from enigram.domain.errors import EnigramError, NotFound
 from enigram.domain.memory import MEMORY_MAX_CHARS, MEMORY_SEARCH_MAX
+from enigram.domain.term import Term
 
 
 @dataclass
@@ -66,6 +68,7 @@ class AppContext:
     code_embedder: CodeEmbedder | None = None  # search_code's semantic channel; None = full text
     conflicts: ConflictRepository | None = None  # docs-vs-code results; needs postgres
     index_state: IndexState | None = None  # the document manifest; None = opened on use
+    terms: TermRepository | None = None  # the glossary; None = opened on use (needs `store`)
     cfg: Config | None = None  # this workspace's; None = the server's
     deps: Deps | None = None
     # Over HTTP: the adapters of another workspace, and the names of all. None on stdio, which
@@ -175,6 +178,23 @@ class NoteInfo:
     via: str  # api | mcp (an agent proposal)
     note_type: str  # business_rule | expected_behavior | known_issue | technical
     line: str  # how answers cite it
+
+
+@dataclass
+class TermLinkInfo:
+    kind: str  # symbol | document
+    ref: str  # a symbol id (file#qualified_name) or a document name
+    repo: str | None  # URL, symbol links only
+    method: str  # human | name_match | llm_pick: how the link was made, most trusted first
+
+
+@dataclass
+class TermInfo:
+    name: str
+    description: str
+    synonyms: list[str]
+    status: str  # verified | proposed (a draft no person has checked yet)
+    links: list[TermLinkInfo]
 
 
 @dataclass
@@ -314,6 +334,7 @@ def create_server(
                     code_embedder=deps.code_embedder(),
                     conflicts=await deps.new_conflicts(store),  # after the code graph (FK)
                     index_state=await deps.new_index_state(store),
+                    terms=await deps.new_terms(store),
                 )
             finally:
                 await store.close()
@@ -864,6 +885,59 @@ def create_server(
             finally:
                 if app.store and meter.total:
                     await app.store.add_tokens("query", key, meter.total)
+
+    async def _terms(app: AppContext) -> TermRepository:
+        if app.terms is not None:
+            return app.terms
+        if app.store is None:
+            raise ToolError("The glossary needs Postgres")
+        return await (app.deps or deps).new_terms(app.store)
+
+    async def _term_info(app: AppContext, term: Term) -> TermInfo:
+        urls = {}
+        if app.code_graph is not None and any(link.repo_id for link in term.links):
+            urls = {r["id"]: r["url"] for r in await app.code_graph.list_repos()}
+        links = [
+            TermLinkInfo(link.kind, link.ref, urls.get(link.repo_id), link.method)
+            for link in term.links
+        ]
+        return TermInfo(term.name, term.description, list(term.synonyms), term.status, links)
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def search_terms(
+        query: Annotated[
+            str, Field(description="A business word or part of one; '' lists the glossary.")
+        ],
+        ctx: Context[AppContext],
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> list[TermInfo]:
+        """The team's glossary: business terms whose name, a synonym or the description
+        contains `query`, verified first, with the code symbols and documents they live in. Use
+        it when a question's words do not appear in the code (\"custom properties\" may be
+        `saveEventData`). A `proposed` term is an unchecked draft: a lead, not a fact."""
+        app = await _open(ctx, workspace, "viewer")
+        found = await (await _terms(app)).list(q=query.strip(), limit=20)
+        return [await _term_info(app, t) for t in found]
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def get_term(
+        name: Annotated[str, Field(description="The term's name, any case.")],
+        ctx: Context[AppContext],
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> TermInfo:
+        """One glossary term by name: its meaning, synonyms, status and links. A `proposed`
+        term is an unchecked draft; a rejected one is not served."""
+        app = await _open(ctx, workspace, "viewer")
+        term = await (await _terms(app)).find_name(name.strip())
+        if term is None or term.status == "rejected":
+            raise ToolError(f"No term {name!r}; search_terms finds them by part of a word")
+        return await _term_info(app, term)
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     async def check_readiness(

@@ -91,6 +91,15 @@ A new member gets `viewer`. Setting up keys and sign-in: [Access control](../sel
 | `status: verified` / `rejected` | `maintainer`; an agent's (`via = mcp`) proposal never by the key that proposed it |
 | `owner`, `verify_by`, `conflict`, `target_ref` (relink) | `maintainer` |
 
+### Glossary
+
+| Route | Minimum |
+|---|---|
+| `GET /terms`, `GET /terms/{id}` | `viewer` |
+| `POST /terms` | `contributor` (always `proposed`); a `maintainer`'s is `verified` unless `proposed: true` |
+| `PATCH /terms/{id}` | `contributor` for a `proposed` term's content; `maintainer` for `status` and for a verified or rejected term |
+| `DELETE /terms/{id}` | `maintainer` |
+
 ### Questions, conflicts and the graph
 
 | Route | Minimum |

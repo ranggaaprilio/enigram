@@ -134,3 +134,18 @@ annotations:
 ```
 
 A note with the same target and text as an existing one is skipped.
+
+## Propose notes from commit messages
+
+```bash
+uv run enigram annotations mine-git --repo https://github.com/org/app [--ref main] [--limit 100] [--dry-run]
+```
+
+Reads the last `--limit` commits up to the indexed one. A commit counts when its message has a
+body and it is not a dependency bot's. The chat model picks statements that explain why the code
+acts as it does. Each must quote the message verbatim and pass a second check. Each becomes a
+`proposed` note on a symbol in a file the commit touched, citing the commit, and waits in
+**Review → Inbox** for a maintainer. `--dry-run` prints the proposals and creates none. A commit
+already proposed on a symbol (rejected included) is skipped, so the command can be run again. It
+spends chat tokens: on umami, 100 commits took 20 calls and about 11k tokens. About half of the
+proposals were worth keeping, so review them before approving.

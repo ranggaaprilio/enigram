@@ -13,6 +13,7 @@ from code_fakes import (
     FakeEmbedder,
     FakePrincipals,
     FakeStats,
+    FakeTerms,
     choice,
 )
 from fastapi.testclient import TestClient
@@ -82,8 +83,13 @@ def _deps(cfg, store, built):
     async def new_index_state(store):
         return file_state(cfg)  # the manifest file the tests write with save_manifest
 
+    async def new_terms(store):
+        if not hasattr(store, "terms"):  # one glossary per job store, like one database
+            store.terms = FakeTerms()
+        return store.terms
+
     deps.new_stats, deps.new_chat = new_stats, new_chat
-    deps.new_index_state = new_index_state
+    deps.new_index_state, deps.new_terms = new_index_state, new_terms
     return deps
 
 
@@ -561,6 +567,8 @@ def test_mcp_over_http_lists_the_tools(keyed_env):
         "propose_annotation",
         "get_conflicts",
         "check_change",
+        "search_terms",
+        "get_term",
         "check_readiness",
     ]
 
@@ -957,6 +965,44 @@ def test_a_contributor_proposes_and_a_maintainer_verifies(notes_env):
     )
     assert client.patch(path, json={}, headers=_bearer(WEB_KEY)).status_code == 422
     assert client.get("/annotations/99", headers=_bearer(WEB_KEY)).status_code == 404
+
+
+def test_terms_are_proposed_verified_and_deleted_by_role(notes_env):
+    client, store, graph, _, _ = notes_env
+    _grant(store, "laptop-a", "contributor")
+    _grant(store, "web", "maintainer")
+    laptop, web = _bearer(LAPTOP_KEY), _bearer(WEB_KEY)
+    symbol = graph.graphs[1].symbols[0]
+    body = {
+        "name": "Event data",
+        "description": "Custom properties sent with an event.",
+        "synonyms": ["custom properties"],
+        "links": [{"kind": "symbol", "ref": symbol.id, "repo_id": 1}],
+    }
+
+    created = client.post("/terms", json=body, headers=laptop)
+
+    assert created.status_code == 201
+    term = created.json()
+    assert (term["status"], term["author"]) == ("proposed", "laptop-a")
+    assert term["links"] == [{"kind": "symbol", "ref": symbol.id, "repo_id": 1, "method": "human"}]
+    path = f"/terms/{term['id']}"
+    refused = client.patch(path, json={"status": "verified"}, headers=laptop)
+    assert refused.status_code == 403 and "maintainer" in refused.json()["detail"]
+    verified = client.patch(path, json={"status": "verified"}, headers=web)
+    assert verified.status_code == 200 and verified.json()["verified_by"] == "web"
+    assert client.patch(path, json={"description": "x"}, headers=laptop).status_code == 403
+    assert client.post("/terms", json={"name": "EVENT DATA"}, headers=laptop).status_code == 422
+    missing = {"name": "Gone", "links": [{"kind": "symbol", "ref": "a.ts#gone", "repo_id": 1}]}
+    assert client.post("/terms", json=missing, headers=laptop).status_code == 404
+
+    listed = client.get("/terms", params={"q": "custom"}, headers=laptop).json()
+    assert [t["name"] for t in listed] == ["Event data"]
+    assert client.get(path, headers=laptop).json()["status"] == "verified"
+    assert client.patch(path, json={}, headers=web).status_code == 422
+    assert client.delete(path, headers=laptop).status_code == 403
+    assert client.delete(path, headers=web).status_code == 204
+    assert client.get(path, headers=web).status_code == 404
 
 
 def test_schema_upload_needs_a_maintainer(notes_env):

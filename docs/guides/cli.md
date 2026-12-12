@@ -20,6 +20,8 @@ Every command runs from the repository root as `uv run enigram <command>` (or
 | `repo <url>` | Index one Git repository without the API | [Git repositories](repositories.md#from-the-command-line) |
 | `repo-key` | Print a new `REPO_CREDENTIALS_KEY` | [Private repositories](repositories.md#private-repositories) |
 | `annotations seed` | Seed notes from a YAML file | [Notes](notes.md#seed-notes-from-a-file) |
+| `annotations mine-git` | Propose notes from commit messages (chat tokens) | [Notes](notes.md#propose-notes-from-commit-messages) |
+| `terms draft` | Propose glossary terms from flow summaries (chat tokens) | [below](#draft-glossary-terms) |
 | `conflicts detect` | Find documents that contradict the code | [Docs-vs-code detection](mcp.md#docs-vs-code-detection) |
 | `regression export` | Export approved agent proposals as regression cases | [Regression export](mcp.md#regression-export) |
 | `principals ...` | Manage keys, roles, owners | [Access control](../self-hosting/access-control.md#manage-keys-and-roles) |
@@ -118,3 +120,16 @@ The baseline searches the same chunks with the same embeddings, answers with the
 gets the same total context budget; only the knowledge graph is left out, so it runs in about
 half the time. With only a few documents indexed, both modes retrieve nearly every chunk, so the
 comparison means something only once about 5-10 documents are indexed.
+
+## Draft glossary terms
+
+```bash
+uv run enigram terms draft --repo https://github.com/org/app [--ref main] [--limit 150] [--dry-run]
+```
+
+Reads up to `--limit` flows that have a flow summary, by route, 15 per model call. It proposes
+the business terms they share as `proposed` terms on Knowledge → Glossary, linked to each flow's
+entry symbol. A synonym is kept only when it is written in those summaries. A name the glossary
+already has, rejected ones included, is skipped, so a re-run never changes what a person wrote.
+`--dry-run` prints the drafts and stores none. On umami, 150 flows took 10 calls, about 48k
+tokens, and gave 43 drafts, about 30 of them worth keeping.
