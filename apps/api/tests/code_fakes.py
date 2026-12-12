@@ -303,6 +303,14 @@ class FakeCodeGraph:
             (e, symbols.get(e.dst)) for e in sorted(edges, key=lambda e: (e.kind, e.line, e.dst))
         ]
 
+    async def edges_to(self, repo_id, dst, kinds):
+        symbols = self._symbols(repo_id)
+        edges = [e for e in self.graphs[repo_id].edges if e.dst == dst and e.kind in kinds]
+        return [
+            (e, symbols.get(e.src))
+            for e in sorted(edges, key=lambda e: (e.src_file, e.line, e.kind))
+        ]
+
     async def search(self, repo_id, query, limit=10, *, bodies=False):
         self.calls.append(("search", query))
         words = {w.lower() for w in re.findall(r"\w+", query) if len(w) > 3}

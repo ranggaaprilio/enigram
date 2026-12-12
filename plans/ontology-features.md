@@ -455,6 +455,33 @@ Pengukuran di umami (432 kolom, `deepseek-flash`, dua run):
 - Sebagian besar dari 51 tanda masuk kelompok *boleh* (`session_id`, `user_id` FK, click id).
   Apakah tanda itu berguna atau berisik di `check_change` adalah keputusan owner.
 
+### S1-S3 (2026-12-12): peta kode ke tabel
+
+- **S1:** `tools/ts-graph` menulis `sql.jsonl`. Isinya string SQL yang diteruskan ke `rawQuery`,
+  `query`, `execute`, `raw`, tag `sql`, atau keluarga `$queryRaw`, dan hanya teks yang diawali
+  kata SQL. Tiap baris memuat simbol dan barisnya, `parts` (potongan literal), dan `holes`
+  (ekspresi `${...}`). Keluaran lama tidak berubah (tes fixture lama). Umami: 144 string.
+- **S2:** `application/sql_tables.py` membuat edge `reads_table` / `writes_table` ke simbol tabel
+  D1. Target INSERT/UPDATE/DELETE/MERGE dihitung ditulis. Nama tanpa skema dicocokkan menurut
+  dialek query (query ClickHouse `website_event` → `umami.website_event`). Umami: 122/144
+  ter-parse, 159 baca + 2 tulis, 1 tidak terselesaikan (`model`, kemungkinan CTE di dalam hole).
+  Hampir semua tulis di umami lewat Prisma client, jadi tidak terlihat.
+- **S3:** `find_symbol` pada tabel menampilkan "written by / read by" beserta lokasi, dan pada
+  fungsi menampilkan "reads/writes table" (port baru `edges_to`, `AGENT_VERSION` 3.12).
+  `check_change` mendapat field `table_users`: kode yang memakai tabel yang disentuh diff.
+  **Gerbang lulus.** Dua pertanyaan dijawab dengan sitasi yang benar: "Which functions write to
+  the session_link table?" (`saveSessionLink`, `tryClaimAnonymousSession`) dan "Which code reads
+  the revenue table?" (`getRevenueChart`, `getRevenueStats`, plus migrasi tabelnya).
+
+Beda dari rencana:
+
+- `sqlglot_extractor.py`, `unresolved_columns.py`, dan `query_comparator.py` **tidak disalin**:
+  tabel dibaca langsung dari AST sqlglot.
+- **Cek kolom terhadap DDL ditunda.** Diukur dengan `sqlglot.optimizer.qualify` dan skema dari D1:
+  120/122 query umami tervalidasi bersih, 1 alarm palsu (hole diisi `1`), 0 kolom hilang yang
+  nyata. Gunanya ada di `check_change` saat SQL di kode diubah. Itu butuh mengekstrak SQL dari
+  diff TypeScript di Python, padahal sidecar hanya membaca commit yang diindeks.
+
 ### Risiko
 
 - **Tinggi:** repo sasaran memakai ORM, jadi SQL mentahnya sedikit. S0 menjawab ini.

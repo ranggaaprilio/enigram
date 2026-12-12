@@ -12,6 +12,7 @@ from enigram.application.change_check import (
     parse_diff,
 )
 from enigram.application.ports import ParsedGraph
+from enigram.domain.code import CodeEdge
 from enigram.domain.errors import EnigramError
 
 FILE = "src/price.ts"
@@ -237,3 +238,45 @@ async def test_check_change_warns_about_touched_pii_columns():
 
     assert result.symbols == [email.id]
     assert [(p.symbol, p.category) for p in result.pii] == [(email.id, "email_address")]
+
+
+async def test_check_change_lists_the_code_that_uses_a_touched_table():
+    sql = "prisma/migrations/01_init/migration.sql"
+    table = sym(
+        "report",
+        kind="table",
+        file=sql,
+        lines=(1, 4),
+        body="CREATE TABLE report (\n  id INT,\n  name TEXT\n)",
+    )
+    # Added by a later migration: only the column's lines are touched, not the table's.
+    later = "prisma/migrations/02_name/migration.sql"
+    name = sym(
+        "report.name",
+        kind="column",
+        file=later,
+        lines=(1, 1),
+        body="ALTER TABLE report ADD name TEXT;",
+        parent=table.id,
+    )
+    reader = sym("getReports", kind="function", file="src/q.ts", lines=(1, 5))
+    writer = sym("saveReport", kind="function", file="src/w.ts", lines=(1, 5))
+    edges = [
+        CodeEdge(reader.id, table.id, "reads_table", reader.file, 2, True),
+        CodeEdge(writer.id, table.id, "writes_table", writer.file, 3, True),
+    ]
+    graph = FakeCodeGraph(ParsedGraph([table, name, reader, writer], edges, [], {}))
+    diff = _diff(
+        "@@ -1,1 +1,1 @@",
+        "-ALTER TABLE report ADD name TEXT;",
+        "+ALTER TABLE report ADD title TEXT;",
+        file=later,
+    )
+
+    result = await check_change(FakeDecider({}), graph, FakeAnnotations(), 1, diff)
+
+    assert result.symbols == [name.id]
+    assert [(u.table, u.symbol, u.kind) for u in result.table_users] == [
+        (table.id, reader.id, "reads_table"),
+        (table.id, writer.id, "writes_table"),
+    ]

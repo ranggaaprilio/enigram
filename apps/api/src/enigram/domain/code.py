@@ -35,6 +35,8 @@ EDGE_KINDS = (
     "implements",
     "reads_env",
     "references",  # a foreign-key column to its table (application/ddl_index.py)
+    "reads_table",  # a symbol's SQL reads the table (application/sql_tables.py)
+    "writes_table",  # a symbol's SQL inserts into, updates or deletes from the table
     "guarded_by",
     "intercepted_by",
     "module_imports",
@@ -83,6 +85,30 @@ class CodeEdge:
     src_file: str
     line: int
     resolved: bool
+
+
+@dataclass(frozen=True)
+class SqlUse:
+    """A SQL string a symbol passes to a known call (the sidecar's sql.jsonl): `parts` are the
+    literal pieces and `holes` the `${...}` expressions between them."""
+
+    symbol: str
+    file: str
+    line: int
+    callee: str
+    parts: tuple[str, ...]
+    holes: tuple[str, ...]
+
+
+def parse_sql_row(row: dict) -> SqlUse:
+    return SqlUse(
+        symbol=row["symbol"],
+        file=row["file"],
+        line=int(row["line"]),
+        callee=row.get("callee", ""),
+        parts=tuple(row["parts"]),
+        holes=tuple(row.get("holes", ())),
+    )
 
 
 @dataclass(frozen=True)

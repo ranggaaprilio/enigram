@@ -178,6 +178,8 @@ the decision layer reads every `verified` note on that symbol against the new co
   `customer_id` on a `customers` table, ...), with the category. A warning only: the rules read
   the column and table names (and with `PII_LLM=on` the column types), never values, and miss
   columns with vague names.
+- `table_users`: for each SQL table the diff touches (itself or one of its columns, as in a
+  migration), the code whose SQL strings read or write it, up to 20 per table.
 
 Nothing is stored. It needs the decision layer and spends query tokens (one decision per note).
 

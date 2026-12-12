@@ -475,6 +475,20 @@ class PostgresCodeGraph:
         )
         return [(_edge(r), _symbol(r, "s_") if r["s_id"] else None) for r in rows]
 
+    async def edges_to(
+        self, repo_id: int, dst: str, kinds: tuple[str, ...]
+    ) -> list[tuple[CodeEdge, CodeSymbol | None]]:
+        rows = await self.pool.fetch(
+            f"SELECT {_EDGE_COLUMNS}, {_JOINED_SYMBOL_COLUMNS} FROM code_edges e "
+            "LEFT JOIN code_symbols s ON s.repo_id = e.repo_id AND s.id = e.src "
+            "WHERE e.repo_id = $1 AND e.dst = $2 AND e.kind = ANY($3::text[]) "
+            "ORDER BY e.src_file, e.line, e.kind",
+            repo_id,
+            dst,
+            list(kinds),
+        )
+        return [(_edge(r), _symbol(r, "s_") if r["s_id"] else None) for r in rows]
+
     async def _implementations(self, repo_id: int, member: CodeSymbol) -> list[CodeSymbol]:
         """The same member on classes that implement or extend the member's interface/class."""
         owner = f"{member.file}#{member.parent}"

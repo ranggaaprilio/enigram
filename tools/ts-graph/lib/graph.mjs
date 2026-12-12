@@ -9,6 +9,7 @@ import * as next from "./entrypoints/next.mjs";
 import { isInside } from "./fsguard.mjs";
 import { BUILTINS, emptyJsSkips, findJsProjects, openJsProject } from "./javascript.mjs";
 import { findProjects, MAX_PROJECTS, openProject, relPath } from "./project.mjs";
+import { sqlRows } from "./sql.mjs";
 import { fileSymbols } from "./symbols.mjs";
 
 const ADAPTERS = { nest, next, express };
@@ -149,7 +150,8 @@ export function buildGraph(root, { tsconfig, diagnostics = true, javascript = fa
     diagnostics_sample: done.flatMap((p) => p.diagnostics).slice(0, MAX_DIAGNOSTICS),
     secs: Number(((performance.now() - start) / 1000).toFixed(1)),
   };
-  return { symbols: symbols.map((s) => s.row), edges, entrypoints, report };
+  const sql = done.flatMap((p) => p.sql);
+  return { symbols: symbols.map((s) => s.row), edges, entrypoints, sql, report };
 }
 
 /**
@@ -223,6 +225,7 @@ function finishPart(root, ctx, part, diagnostics) {
   Object.assign(part, {
     edges,
     local,
+    sql: sqlRows(symbols),
     entrypoints,
     adapters,
     fallback,

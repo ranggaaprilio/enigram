@@ -8,7 +8,8 @@ import { buildGraph } from "./lib/graph.mjs";
 const USAGE = `usage: node index.mjs --repo <dir> --out <dir> [--tsconfig <path>] [--javascript]
 
 Parses a TypeScript repository with ts-morph (no node_modules, nothing from the repository is
-run) and writes symbols.jsonl, edges.jsonl, entrypoints.jsonl and report.json into --out.
+run) and writes symbols.jsonl, edges.jsonl, entrypoints.jsonl, sql.jsonl and report.json into
+--out.
 Without --tsconfig every project in it is parsed: each tsconfig.json outside node_modules, dist,
 build and test folders, and the configs their references name.
 With --javascript (and no --tsconfig), JavaScript files no tsconfig includes are parsed too, one
@@ -55,6 +56,7 @@ function main() {
   writeJsonl(path.join(args.out, "symbols.jsonl"), graph.symbols);
   writeJsonl(path.join(args.out, "edges.jsonl"), graph.edges);
   writeJsonl(path.join(args.out, "entrypoints.jsonl"), graph.entrypoints);
+  writeJsonl(path.join(args.out, "sql.jsonl"), graph.sql);
   fs.writeFileSync(path.join(args.out, "report.json"), JSON.stringify(graph.report, null, 2));
   const { diagnostics_sample: _, ...summary } = graph.report;
   console.log(JSON.stringify(summary));

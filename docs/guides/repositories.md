@@ -99,6 +99,15 @@ A migrations folder next to a schema `.sql` file is skipped. A column sits on th
 defines it, and a foreign key adds a `references` edge to its table. The job result's
 `code.ddl` counts the files, statements, unparsed statements and tables.
 
+SQL strings in the code link symbols to those tables. A string passed to `rawQuery`, `query`,
+`execute`, `raw`, a `sql` tag or Prisma's `$queryRaw` family adds a `reads_table` or
+`writes_table` edge from the function to each table the SQL names. INSERT, UPDATE, DELETE and
+MERGE targets count as written. A `${...}` hole alone on its line is left out, so a table that
+only appears inside such a fragment is not seen. Queries through an ORM client
+(`prisma.user.findMany`) are not read. `find_symbol` on a table lists the code that reads and
+writes it, and `code.sql` in the job result counts the strings, how many parsed, and the edges.
+On umami, 122 of 144 strings parsed, giving 161 edges.
+
 A column whose name marks it as personal data gets the decorator `pii:<category>`
 (`pii:email_address`, `pii:credential`). The marks come from name rules taken from
 NVIDIA/auto-ontology: only names are read, never values, and a vague name (`data`, `info`) is

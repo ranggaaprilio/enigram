@@ -2,7 +2,7 @@
 
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -15,7 +15,14 @@ if TYPE_CHECKING:
     from enigram.domain.answer import QueryResult
     from enigram.domain.chat import ChatMessage, ChatSession, CustomAgent
     from enigram.domain.chunk import Chunk, ParsedBook
-    from enigram.domain.code import CodeEdge, CodeEntrypoint, CodeFile, CodeSymbol, FlowSummary
+    from enigram.domain.code import (
+        CodeEdge,
+        CodeEntrypoint,
+        CodeFile,
+        CodeSymbol,
+        FlowSummary,
+        SqlUse,
+    )
     from enigram.domain.decision import Decisions, Question
     from enigram.domain.job import Job
     from enigram.domain.memory import Memory, MemorySearch
@@ -525,6 +532,7 @@ class ParsedGraph:
     edges: list["CodeEdge"]
     entrypoints: list["CodeEntrypoint"]
     report: dict[str, Any]
+    sql: list["SqlUse"] = field(default_factory=list)  # SQL strings in the code (sql.jsonl)
 
 
 class CodeParser(Protocol):
@@ -586,6 +594,13 @@ class CodeGraphRepository(Protocol):
         self, repo_id: int, symbol_id: str, kinds: tuple[str, ...]
     ) -> list[tuple["CodeEdge", "CodeSymbol | None"]]:
         """Edges of the given kinds out of a symbol, with the target symbol when resolved."""
+        ...
+
+    async def edges_to(
+        self, repo_id: int, dst: str, kinds: tuple[str, ...]
+    ) -> list[tuple["CodeEdge", "CodeSymbol | None"]]:
+        """Edges of the given kinds into `dst` (a symbol id or an unresolved name), with the
+        source symbol, by source file and line."""
         ...
 
     async def search(

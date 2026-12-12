@@ -10,6 +10,7 @@ from code_fakes import (
     ScriptedChat,
     agent_graph,
     answer_reply,
+    sym,
     tool_reply,
 )
 
@@ -24,8 +25,9 @@ from enigram.application.code_agent import (
 from enigram.application.code_embeddings import embed_repo
 from enigram.application.code_query import count_tokens
 from enigram.application.code_summary import TRUNCATED
+from enigram.application.ports import ParsedGraph
 from enigram.application.repo_store import store_path
-from enigram.domain.code import CodeEntrypoint, FlowSummary
+from enigram.domain.code import CodeEdge, CodeEntrypoint, FlowSummary
 from enigram.domain.errors import EnigramError
 
 URL = "https://github.com/org/app"
@@ -552,7 +554,7 @@ async def test_a_note_change_misses_the_cache(cfg, graph, tmp_path):
 async def test_agent_guard_abstains_and_is_cached(cfg, graph, tmp_path):
     from code_fakes import FakeDecider, noul
 
-    assert code_agent.AGENT_VERSION == "3.11"
+    assert code_agent.AGENT_VERSION == "3.12"
     cache = tmp_path / "cache"
     decider = FakeDecider({"answerable": noul(0.1)}, name="jev")
     chat = ScriptedChat(
@@ -1072,3 +1074,32 @@ def test_a_long_cited_range_is_read_without_surroundings(cfg, graph):
         "src/app.controller.ts\n10: x"
     )
     assert reads == [{"path": "src/app.controller.ts", "start": 30, "end": 200}]
+
+
+async def test_find_symbol_lists_who_reads_and_writes_a_table_and_what_code_touches(cfg):
+    sql = "prisma/migrations/01_init/migration.sql"
+    table = sym("report", kind="table", file=sql, lines=(5, 9), signature="report(id INT)")
+    reader = sym("getReports", kind="function", file="src/q.ts", lines=(3, 12))
+    writer = sym("saveReport", kind="function", file="src/w.ts", lines=(1, 8))
+    edges = [
+        CodeEdge(reader.id, table.id, "reads_table", reader.file, 6, True),
+        CodeEdge(writer.id, table.id, "writes_table", writer.file, 4, True),
+        CodeEdge(reader.id, "audit_log", "reads_table", reader.file, 7, False),
+    ]
+    graph = FakeCodeGraph()
+    await graph.replace_repo(
+        URL, None, SHA, [], ParsedGraph([table, reader, writer], edges, [], {})
+    )
+    store_path(cfg, URL, None).mkdir(parents=True)
+    (store_path(cfg, URL, None) / "HEAD").write_text("x")
+    tools = _tools(cfg, graph)
+
+    out = await tools.run("find_symbol", {"name": "report"})
+    code = await tools.run("find_symbol", {"name": "getReports"})
+
+    sha12 = SHA[:12]
+    assert f"written by: saveReport src/w.ts:1-8@{sha12} (SQL at line 4)" in out
+    assert f"read by: getReports src/q.ts:3-12@{sha12} (SQL at line 6)" in out
+    assert f"reads table: report {sql}:5-9@{sha12} (SQL at line 6)" in code
+    assert "reads table: audit_log (not in the repository's SQL files)" in code
+    assert (1, "src/w.ts") in tools.graph_lines

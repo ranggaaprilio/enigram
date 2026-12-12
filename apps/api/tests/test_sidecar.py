@@ -41,6 +41,26 @@ def test_sidecar_parses_the_fixture(cfg):
     assert "@UseGuards(AuthGuard('jwt'), RolesGuard)" in controller.decorators_text
 
 
+@pytest.mark.skipif(
+    shutil.which("node") is None or not (FIXTURE.parents[1] / "node_modules").exists(),
+    reason="node or tools/ts-graph/node_modules missing (npm ci in tools/ts-graph)",
+)
+def test_sidecar_reads_the_sql_strings(cfg, tmp_path):
+    (tmp_path / "tsconfig.json").write_text('{"include": ["src/**/*"]}')
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "q.ts").write_text(
+        "declare function rawQuery(s: string): void;\n"
+        "export function q(id: string) {\n"
+        "  rawQuery(`select * from report where id = ${id}`);\n"
+        "}\n"
+    )
+
+    [use] = TsGraphSidecar(cfg).parse(tmp_path).sql
+
+    assert (use.symbol, use.line, use.callee) == ("src/q.ts#q", 3, "rawQuery")
+    assert (use.parts, use.holes) == (("select * from report where id = ", ""), ("id",))
+
+
 def test_sidecar_reports_the_last_stderr_line(cfg, tmp_path, monkeypatch):
     (tmp_path / "index.mjs").write_text("")
     done = subprocess.CompletedProcess([], 2, "", "warning\nts-graph: cannot read tsconfig.json\n")

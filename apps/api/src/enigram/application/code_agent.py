@@ -70,7 +70,7 @@ from enigram.domain.secrets import redact
 log = logging.getLogger(__name__)
 
 AGENT_MODE = "enigram-agent"
-AGENT_VERSION = "3.11"  # bump when tool output, the prompt or the guard changes: busts the cache;
+AGENT_VERSION = "3.12"  # bump when tool output, the prompt or the guard changes: busts the cache;
 # 3.3: search_code fuses vector hits; 3.5: the loop runs on Pydantic AI; 3.6: citations that
 # point at nothing are removed, tags are never the model's, short sentences are tagged;
 # 3.7: sentence_relation has a `partly` answer and threshold 0.5; 3.8: the prompts name
@@ -102,6 +102,8 @@ DOC_MAX_RELATIONS = 8
 DOC_RELATION_CHARS = 200
 NOTES_MAX_HITS = 8
 WIRING_KINDS = ("guarded_by", "intercepted_by", "module_imports", "provides", "provides_config")
+TABLE_KINDS = ("writes_table", "reads_table")  # from the code's SQL strings (sql_tables.py)
+MAX_TABLE_USERS = 20  # per kind, in find_symbol of a table
 
 
 def _tool(name: str, description: str, props: dict[str, str], required: list[str]) -> dict:
@@ -126,7 +128,7 @@ TOOLS = [
     _tool(
         "find_symbol",
         "A symbol by name or Class.method: file:lines@sha, signature, decorators, guards, "
-        "module wiring, config namespace, summary.",
+        "module wiring, config namespace, summary; for a SQL table, who reads/writes it.",
         {"name": "string", "repo": "string"},
         ["name"],
     ),
@@ -611,12 +613,39 @@ class CodeAgentTools:
             lines.append(f"{prefix}{edge.kind}: {what}")
         return lines
 
+    async def _tables(self, repo: dict[str, Any], s: CodeSymbol) -> list[str]:
+        """For a table, the symbols whose SQL writes and reads it; for code, the tables its SQL
+        writes and reads (plans/ontology-features.md, S3)."""
+        sha12 = repo["indexed_sha"][:12]
+        lines = []
+        if s.kind == "table":
+            uses = await self.graph.edges_to(repo["id"], s.id, TABLE_KINDS)
+            for kind, label in (("writes_table", "written by"), ("reads_table", "read by")):
+                rows = [(e, src) for e, src in uses if e.kind == kind and src]
+                for e, src in rows[:MAX_TABLE_USERS]:
+                    self._hit(repo, src)
+                    where = f"{src.file}:{src.line_start}-{src.line_end}@{sha12}"
+                    lines.append(f"{label}: {src.qualified_name} {where} (SQL at line {e.line})")
+                if len(rows) > MAX_TABLE_USERS:
+                    lines.append(f"{label}: {len(rows) - MAX_TABLE_USERS} more not listed")
+            return lines
+        for e, table in await self.graph.edges_from(repo["id"], s.id, TABLE_KINDS):
+            verb = "writes table" if e.kind == "writes_table" else "reads table"
+            if table:
+                self._hit(repo, table)
+                where = f"{table.file}:{table.line_start}-{table.line_end}@{sha12}"
+                lines.append(f"{verb}: {table.qualified_name} {where} (SQL at line {e.line})")
+            else:
+                lines.append(f"{verb}: {e.dst} (not in the repository's SQL files)")
+        return lines
+
     async def _details(self, repo: dict[str, Any], s: CodeSymbol) -> str:
         self._hit(repo, s)
         lines = [self._row(repo, s), f"signature: {s.signature}"]
         if s.decorators_text:
             lines.append(f"decorators: {' '.join(s.decorators_text)}")
         lines += await self._wiring(repo, s.id)
+        lines += await self._tables(repo, s)
         if s.parent:
             parent_id = f"{s.file}#{s.parent}"
             parent = (await self.graph.symbols_by_id(repo["id"], [parent_id])).get(parent_id)
