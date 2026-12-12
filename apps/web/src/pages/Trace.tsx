@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/table'
 import {
   ApiError,
+  type AgentStep,
   getQuery,
   listQueries,
   messageOf,
@@ -139,14 +140,19 @@ function sourceLink(s: Source) {
 function Section({
   title,
   count,
+  open,
   children,
 }: {
   title: string
   count: number
+  open?: boolean // open at first; else only a short non-empty list is
   children: ReactNode
 }) {
   return (
-    <Collapsible defaultOpen={count > 0 && count <= 10} className="group my-3 rounded-md bg-card">
+    <Collapsible
+      defaultOpen={open ?? (count > 0 && count <= 10)}
+      className="group my-3 rounded-md bg-card"
+    >
       <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 px-5 py-4 text-left font-semibold tracking-[-0.3px]">
         <ChevronRight className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
         {title} ({count})
@@ -161,6 +167,41 @@ function Section({
 }
 
 // "route graph_flow → code (rule: http_route, flow_phrase)"
+const ARG_CHARS = 120
+
+// A tool call's arguments on one line: `repo=… query="website"`.
+function argsText(args: Record<string, unknown>): string {
+  return Object.entries(args)
+    .map(([key, value]) => {
+      const text = typeof value === 'string' ? `"${value}"` : JSON.stringify(value)
+      return `${key}=${text.length > ARG_CHARS ? `${text.slice(0, ARG_CHARS)}…` : text}`
+    })
+    .join(' ')
+}
+
+// What the answering agent searched and read, in order. Its document and code reads live here:
+// the chunks, entities and relations below are the documents-only answer's.
+function AgentSteps({ steps }: { steps: AgentStep[] }) {
+  return (
+    <Section title="Agent steps" count={steps.length} open>
+      <ol className="m-0 flex list-none flex-col gap-1 px-3 py-1">
+        {steps.map((step, i) => (
+          <li key={i} className="flex items-baseline gap-3 text-[13px]">
+            <span className="w-6 shrink-0 text-right text-muted-foreground tabular-nums">
+              {i + 1}
+            </span>
+            <code className="shrink-0 rounded-sm bg-secondary px-1.5 text-[12px]">{step.tool}</code>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{argsText(step.args)}</span>
+            <span className="shrink-0 text-muted-foreground tabular-nums">
+              {step.chars.toLocaleString()} chars
+            </span>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  )
+}
+
 function RouteLine({ route }: { route: RouteDecision }) {
   const rules = route.rules.length ? `: ${route.rules.join(', ')}` : ''
   return (
@@ -215,6 +256,9 @@ export function TraceDetail() {
   if (!record) return <Loading rows={6} />
 
   const result = record.result
+  const steps = result?.extra?.trace ?? []
+  // An agent answer leaves the documents-only sections empty: hidden, not shown as a failed search.
+  const shown = (count: number) => count > 0 || steps.length === 0
   return (
     <section>
       {back}
@@ -231,61 +275,70 @@ export function TraceDetail() {
         <>
           <Answer result={{ ...result, verification: record.verification }} />
           <div className="mt-8">
-            <Section title="Chunks" count={result.chunks.length}>
-              {result.chunks.map((c) => (
-                <div key={c.chunk_id} className="mx-3 my-3">
-                  <div className="mb-1 text-[13px] text-muted-foreground">
-                    [{c.ref}]{' '}
-                    <code className="rounded-sm bg-secondary px-1.5 text-[12px]">{c.chunk_id}</code>
+            {steps.length > 0 && <AgentSteps steps={steps} />}
+            {shown(result.chunks.length) && (
+              <Section title="Chunks" count={result.chunks.length}>
+                {result.chunks.map((c) => (
+                  <div key={c.chunk_id} className="mx-3 my-3">
+                    <div className="mb-1 text-[13px] text-muted-foreground">
+                      [{c.ref}]{' '}
+                      <code className="rounded-sm bg-secondary px-1.5 text-[12px]">
+                        {c.chunk_id}
+                      </code>
+                    </div>
+                    <pre className="rounded-md bg-background px-4 py-3 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {c.text}
+                    </pre>
                   </div>
-                  <pre className="rounded-md bg-background px-4 py-3 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {c.text}
-                  </pre>
-                </div>
-              ))}
-            </Section>
-            <Section title="Entities" count={result.entities.length}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Description</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {result.entities.map((e) => (
-                    <TableRow key={e.name}>
-                      <TableCell>{noteLink('entity', e.name)}</TableCell>
-                      <TableCell>{e.type}</TableCell>
-                      <TableCell>{e.description}</TableCell>
+                ))}
+              </Section>
+            )}
+            {shown(result.entities.length) && (
+              <Section title="Entities" count={result.entities.length}>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead>Description</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Section>
-            <Section title="Relations" count={result.relations.length}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Source → Target</TableHead>
-                    <TableHead>Keywords</TableHead>
-                    <TableHead>Description</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {result.relations.map((r) => (
-                    <TableRow key={`${r.source}\u0000${r.target}`}>
-                      <TableCell>
-                        {noteLink('entity', r.source)} → {noteLink('entity', r.target)}
-                      </TableCell>
-                      <TableCell>{r.keywords}</TableCell>
-                      <TableCell>{r.description}</TableCell>
+                  </TableHeader>
+                  <TableBody>
+                    {result.entities.map((e) => (
+                      <TableRow key={e.name}>
+                        <TableCell>{noteLink('entity', e.name)}</TableCell>
+                        <TableCell>{e.type}</TableCell>
+                        <TableCell>{e.description}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Section>
+            )}
+            {shown(result.relations.length) && (
+              <Section title="Relations" count={result.relations.length}>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Source → Target</TableHead>
+                      <TableHead>Keywords</TableHead>
+                      <TableHead>Description</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Section>
+                  </TableHeader>
+                  <TableBody>
+                    {result.relations.map((r) => (
+                      <TableRow key={`${r.source}\u0000${r.target}`}>
+                        <TableCell>
+                          {noteLink('entity', r.source)} → {noteLink('entity', r.target)}
+                        </TableCell>
+                        <TableCell>{r.keywords}</TableCell>
+                        <TableCell>{r.description}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Section>
+            )}
             <Section title="Sources" count={result.sources.length}>
               <Table>
                 <TableHeader>

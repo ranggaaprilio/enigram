@@ -79,9 +79,13 @@ indexed yet, the index history, graph quality, summaries, what the last run did 
 
 ### Trace
 
-`/trace` lists recent queries; `/trace/<id>` is a shareable link to one: the router's decision,
-the chunks, entities, relations and sources behind the answer. Entity names open a new note on
-that entity, code sources have an *Annotate* link, note sources open the note.
+`/trace` lists recent queries; `/trace/<id>` is a shareable link to one: the router's decision
+and the sources behind the answer. An agent answer lists its *Agent steps*: each tool it called
+in order (`search_code`, `read_file`, `search_documents`, ...), with its arguments and how much
+came back. A documents-only answer shows the chunks, entities and relations it was given; an
+agent answer leaves those empty and hides them, since what it read is in its steps. Entity names
+open a new note on that entity, code sources have an *Annotate* link, note sources open the
+note.
 
 ## Library
 

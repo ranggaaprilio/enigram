@@ -83,6 +83,14 @@ export interface ContextRelation {
 
 export type Mode = 'mix' | 'naive'
 
+// One tool call of the answering agent, in order (agent_loop.py): what it searched or read, and
+// how many characters came back.
+export interface AgentStep {
+  tool: string
+  args: Record<string, unknown>
+  chars: number
+}
+
 export interface QueryResult {
   question: string
   answer: string
@@ -94,7 +102,7 @@ export interface QueryResult {
   query_secs: number
   // 'auto': the router merged a code answer and a documents answer.
   mode: Mode | 'enigram-agent' | 'auto'
-  extra?: { route?: RouteDecision }
+  extra?: { route?: RouteDecision; trace?: AgentStep[] }
   verification?: VerificationView | null
 }
 
