@@ -11,6 +11,7 @@ ClickHouse) without the query's dialect settling it, is an unresolved edge to th
 
 import logging
 import re
+from collections.abc import Callable
 from typing import Any
 
 import sqlglot
@@ -88,6 +89,11 @@ class _Tables:
         if len(found) > 1:
             found = [s for s in found if dialect_of(s.file) == dialect]
         return found[0] if len(found) == 1 else None
+
+
+def resolve_tables(symbols: list[CodeSymbol]) -> Callable[[str, str], CodeSymbol | None]:
+    """(table name, dialect) → the DDL index's table symbol, or None (see _Tables.resolve)."""
+    return _Tables(symbols).resolve
 
 
 def table_edges(

@@ -482,6 +482,30 @@ Beda dari rencana:
   nyata. Gunanya ada di `check_change` saat SQL di kode diubah. Itu butuh mengekstrak SQL dari
   diff TypeScript di Python, padahal sidecar hanya membaca commit yang diindeks.
 
+### S4 (2026-12-12): panggilan Prisma client
+
+Diminta owner setelah S1-S3 hanya menemukan 2 tulis di umami. `application/prisma_tables.py`
+membaca `schema.prisma`: model, accessor (`SessionLink` → `sessionLink`), dan tabel (`@@map`).
+Lalu edge `calls_external` yang sudah ada (`prisma.client.website.update`, `tx.sessionLink.deleteMany`)
+dipetakan ke `reads_table` (`find*`, `count`, `aggregate`, `groupBy`) atau `writes_table`
+(`create*`, `update*`, `upsert`, `delete*`). Sidecar tidak diubah.
+
+- **Umami:** 29 model, 208 panggilan, 67 baca + 125 tulis, 0 tidak terselesaikan (tabel dari
+  migrasi D1 menurut dialek Postgres). Index ulang: 0 token LLM.
+- **Agent:** "Which functions create, update or delete rows in the website table?" dijawab
+  `createWebsite`, `updateWebsite`, `transferWebsite`, `resetWebsite`, `deleteWebsite`, `deleteUser`,
+  dan skrip seed, dengan sitasi. Verifikasi jawaban menilai 0 dari 1 kalimat: satu kalimat panjang
+  dengan rentang 140 baris.
+
+Beda dari rencana:
+
+- S4 di rencana adalah `schema.prisma` atau entity TypeORM sebagai **sumber tabel dan kolom**.
+  Yang dibangun adalah **pemetaan panggilan client ke tabel**, karena umami sudah punya tabel dari
+  migrasi. Membuat simbol tabel dari `schema.prisma` (untuk repo Prisma tanpa migrasi `.sql`) dan
+  TypeORM belum dibuat; tidak ada repo eval yang membutuhkannya.
+- Nested write (`create: {sessions: {create: ...}}`) dan penerima client tidak dicek. Panggilan
+  `x.user.create` dari objek non-Prisma dengan nama yang sama dengan accessor model ikut terhitung.
+
 ### Risiko
 
 - **Tinggi:** repo sasaran memakai ORM, jadi SQL mentahnya sedikit. S0 menjawab ini.

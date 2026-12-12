@@ -103,8 +103,13 @@ SQL strings in the code link symbols to those tables. A string passed to `rawQue
 `execute`, `raw`, a `sql` tag or Prisma's `$queryRaw` family adds a `reads_table` or
 `writes_table` edge from the function to each table the SQL names. INSERT, UPDATE, DELETE and
 MERGE targets count as written. A `${...}` hole alone on its line is left out, so a table that
-only appears inside such a fragment is not seen. Queries through an ORM client
-(`prisma.user.findMany`) are not read. `find_symbol` on a table lists the code that reads and
+only appears inside such a fragment is not seen.
+
+Prisma client calls add the same edges when the repository has a `schema.prisma`. In
+`prisma.client.sessionLink.deleteMany(...)`, `sessionLink` is the accessor of model `SessionLink`,
+whose table is its `@@map` name (`session_link`). The `find*`, `count`, `aggregate` and `groupBy`
+operations read; `create*`, `update*`, `upsert` and `delete*` write. Nested writes inside
+`create`/`update` data are not seen, and other ORMs (TypeORM, Mongoose) are not read. `find_symbol` on a table lists the code that reads and
 writes it, and `code.sql` in the job result counts the strings, how many parsed, and the edges.
 On umami, 122 of 144 strings parsed, giving 161 edges.
 
