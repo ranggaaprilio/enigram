@@ -15,6 +15,7 @@ from enigram.application.code_changes import affected_files, diff_files, symbol_
 from enigram.application.code_embeddings import embed_repo
 from enigram.application.code_summary import build_summaries
 from enigram.application.ddl_index import index_ddl
+from enigram.application.pii_llm import mark_pii_llm
 from enigram.application.ports import (
     AnnotationRepository,
     CodeGraphRepository,
@@ -168,6 +169,18 @@ def redact_graph(graph: ParsedGraph) -> tuple[ParsedGraph, int]:
     return ParsedGraph(symbols, edges, entrypoints, graph.report), redactions + len(dropped)
 
 
+async def _pii_llm(
+    deps: Deps, graph_repo: CodeGraphRepository, parsed: ParsedGraph, previous: dict | None
+) -> tuple[ParsedGraph, dict[str, Any]]:
+    """PII_LLM=on: model marks on the columns the name rules leave open (application/pii_llm.py),
+    reusing the previous index's for unchanged tables."""
+    ids = [s.id for s in parsed.symbols if s.kind in ("table", "column")]
+    old = await graph_repo.symbols_by_id(previous["id"], ids) if previous else {}
+    symbols, report = await mark_pii_llm(deps.generator(), parsed.symbols, old)
+    log.info("[pii] %s", report)
+    return dataclasses.replace(parsed, symbols=symbols), report
+
+
 async def index_code(
     cfg: Config,
     deps: Deps,
@@ -201,6 +214,8 @@ async def index_code(
     parsed, redacted = redact_graph(parsed)
     previous = await graph_repo.get_repo(url, ref)
     old_hashes = await graph_repo.symbol_hashes(previous["id"]) if previous else {}
+    if cfg.pii_llm and ddl["columns"]:
+        parsed, ddl["pii_llm"] = await _pii_llm(deps, graph_repo, parsed, previous)
     old_files = await graph_repo.files(previous["id"]) if previous else []
     old_imports = await graph_repo.import_edges(previous["id"]) if previous else []
     blobs = git_blob_shas(root)

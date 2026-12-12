@@ -420,6 +420,41 @@ Beda dari rencana:
   `check_change` selalu menganggapnya *drifted* dan melewatinya. Body tabel kini juga teks sumber
   utuh per baris.
 
+### D2b (2026-12-12): penilaian LLM untuk kolom yang tidak diputuskan aturan
+
+Diminta owner ("perkuat deteksi PII dulu") setelah D2 hanya menandai 3 kolom umami.
+`application/pii_llm.py`, di belakang `PII_LLM=on` (default off). Untuk tabel yang masih punya
+kolom tanpa keputusan aturan, chat model (`LLM_*`) dipanggil sekali per tabel. Inputnya nama tabel
+serta nama dan tipe kolom, tanpa nilai. Kolom ditandai kalau jawabannya `pii` dengan keyakinan
+≥ 0.8. Jawaban "review" tidak ditandai. Tabel yang `body_hash`-nya sama dengan index sebelumnya
+dan sudah dinilai (decorator `pii-checked`) memakai tanda lama tanpa panggilan. Panggilan yang
+gagal tidak menggagalkan index.
+
+Pengukuran di umami (432 kolom, `deepseek-flash`, dua run):
+
+- **Label:** draf Claude, belum ditinjau owner. *Wajib* (12): `user.username`, `user.password`,
+  `user.display_name`, `two_factor_auth.secret`, dan `distinct_id` di 8 tabel. *Boleh* (bisa
+  diperdebatkan, tidak dihitung salah): `user_id`, `session_id`, `visit_id`, lokasi, browser,
+  query URL, click id, nilai data kustom, rekaman replay, hash kunci, dan teks error. Kolom lain
+  dianggap bukan PII.
+
+| Cara | Tanda | Wajib | Salah |
+|---|---|---|---|
+| Aturan saja (D2) | 3 | 1/12 | 1 |
+| Aturan, lalu LLM ≥ 0.9 | 13 | 5/12 | 1-2 |
+| **Aturan, lalu LLM ≥ 0.8 (dipilih)** | 50-51 | 9-10/12 | 2 |
+| Aturan, lalu LLM, "review" = PII (kebijakan auto-ontology) | 84 | 6/12 | 13 |
+| LLM saja ≥ 0.9 | 12 | 5/12 | 0 |
+
+- **Index sungguhan dengan `PII_LLM=on`:** 40 panggilan, sekitar 24 ribu token. Hasilnya 51 tanda,
+  10/12 kolom wajib, dan 1 salah (`error_issue.fingerprint`, dari aturan; LLM menjawab "review").
+  Yang terlewat: `session.distinct_id` dan `session_data.distinct_id`. Index ulang: 0 token
+  (40 tabel dari cache). Retrieval umami tidak berubah (recall@6 0.798).
+- **Ambang 0.8 dipilih pada data yang sama dengan pengukurannya**, jadi angkanya optimistis. Dua
+  run hanya berbeda 1 tanda pada ambang ini.
+- Sebagian besar dari 51 tanda masuk kelompok *boleh* (`session_id`, `user_id` FK, click id).
+  Apakah tanda itu berguna atau berisik di `check_change` adalah keputusan owner.
+
 ### Risiko
 
 - **Tinggi:** repo sasaran memakai ORM, jadi SQL mentahnya sedikit. S0 menjawab ini.
