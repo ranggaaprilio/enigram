@@ -85,6 +85,31 @@ def _build_parser() -> argparse.ArgumentParser:
     seed.add_argument("file", type=Path, help="YAML with a top-level `annotations:` list")
     seed.add_argument("--repo", required=True, help="URL of the indexed repository")
     seed.add_argument("--ref", help="branch or tag it was indexed at")
+    mine = nsub.add_parser(
+        "mine-git",
+        help="propose notes from the repository's commit messages (chat model: tokens; "
+        "plans/ontology-features.md, feature 5)",
+    )
+    mine.add_argument("--repo", required=True, help="URL of the indexed repository")
+    mine.add_argument("--ref", help="branch or tag it was indexed at")
+    mine.add_argument(
+        "--limit", type=int, default=100, help="commits to read, newest first (default 100)"
+    )
+    mine.add_argument("--dry-run", action="store_true", help="print the proposals, create none")
+
+    glossary = sub.add_parser("terms", help="the glossary of business terms")
+    gsub = glossary.add_subparsers(dest="terms_command", required=True)
+    draft = gsub.add_parser(
+        "draft",
+        help="propose terms from the repository's flow summaries (chat model: tokens; "
+        "plans/ontology-features.md, feature 3)",
+    )
+    draft.add_argument("--repo", required=True, help="URL of the indexed repository")
+    draft.add_argument("--ref", help="branch or tag it was indexed at")
+    draft.add_argument(
+        "--limit", type=int, default=150, help="flows to read, by route (default 150)"
+    )
+    draft.add_argument("--dry-run", action="store_true", help="print the drafts, store none")
 
     conflicts = sub.add_parser("conflicts", help="docs-vs-code contradictions")
     csub = conflicts.add_subparsers(dest="conflicts_command", required=True)
@@ -505,6 +530,72 @@ async def _annotations_seed(cfg: Config, args: argparse.Namespace) -> int:
     return 1 if result["unresolved"] else 0
 
 
+async def _annotations_mine_git(cfg: Config, args: argparse.Namespace) -> int:
+    from enigram.application.git_notes import mine_git_notes
+    from enigram.bootstrap import build_deps
+
+    if args.limit < 1:
+        raise EnigramError("--limit must be at least 1")
+    deps = build_deps(cfg)
+    store = await deps.open_store()
+    try:
+        graph = await deps.new_code_graph(store)
+        notes = await deps.new_annotations(store)
+        repo = await graph.get_repo(args.repo, args.ref)
+        if repo is None:
+            where = f" ({args.ref})" if args.ref else ""
+            raise EnigramError(f"{args.repo}{where} is not indexed; run `enigram repo` first")
+        report = await mine_git_notes(
+            cfg, deps.generator(), graph, notes, repo, limit=args.limit, dry_run=args.dry_run
+        )
+    finally:
+        await store.close()
+    for note in report["notes"]:
+        print(f"--- {note['target']} ({note['commit']})\n{note['text']}\n")
+    done = "would propose" if args.dry_run else "proposed"
+    print(
+        f"{report['commits']} commits, {report['read']} read, {report['no_targets']} without "
+        f"indexed symbols; {done} {len(report['notes'])} ({report['absent']} not confirmed by the "
+        f"check), {report['skipped']} already proposed; {report['calls']} calls, "
+        f"{report['tokens_in']} in / {report['tokens_out']} out tokens"
+    )
+    return 0
+
+
+async def _terms_draft(cfg: Config, args: argparse.Namespace) -> int:
+    from enigram.application.term_drafts import draft_terms
+    from enigram.bootstrap import build_deps
+
+    if args.limit < 1:
+        raise EnigramError("--limit must be at least 1")
+    deps = build_deps(cfg)
+    store = await deps.open_store()
+    try:
+        graph = await deps.new_code_graph(store)
+        terms = await deps.new_terms(store)
+        repo = await graph.get_repo(args.repo, args.ref)
+        if repo is None:
+            where = f" ({args.ref})" if args.ref else ""
+            raise EnigramError(f"{args.repo}{where} is not indexed; run `enigram repo` first")
+        report = await draft_terms(
+            deps.generator(), graph, terms, repo, limit=args.limit, dry_run=args.dry_run
+        )
+    finally:
+        await store.close()
+    for t in report["terms"]:
+        synonyms = f" (also: {', '.join(t['synonyms'])})" if t["synonyms"] else ""
+        mark = " [fallback name]" if t["generation_status"] == "fallback" else ""
+        print(f"--- {t['name']}{synonyms}{mark}\n{t['description']}")
+        print("".join(f"  - {ref}\n" for ref in t["links"]))
+    done = "would propose" if args.dry_run else "proposed"
+    print(
+        f"{report['flows']} flows in {report['batches']} batches ({report['failed']} failed); "
+        f"{done} {len(report['terms'])}, {report['existing']} already in the glossary; "
+        f"{report['tokens_in']} in / {report['tokens_out']} out tokens"
+    )
+    return 1 if report["failed"] else 0
+
+
 async def _conflicts_detect(cfg: Config, args: argparse.Namespace) -> int:
     import json
     from datetime import datetime
@@ -898,8 +989,12 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(_query(cfg, args))
         if args.command == "repo":
             return asyncio.run(_repo(cfg, args))
+        if args.command == "annotations" and args.annotations_command == "mine-git":
+            return asyncio.run(_annotations_mine_git(cfg, args))
         if args.command == "annotations":
             return asyncio.run(_annotations_seed(cfg, args))
+        if args.command == "terms":
+            return asyncio.run(_terms_draft(cfg, args))
         if args.command == "conflicts":
             return asyncio.run(_conflicts_detect(cfg, args))
         if args.command == "regression":

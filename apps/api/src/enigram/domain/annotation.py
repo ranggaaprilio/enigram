@@ -16,7 +16,8 @@ TARGET_KINDS = ("symbol", "entity", "document")
 STATUSES = ("verified", "needs_verification", "orphaned", "proposed", "rejected")
 REASONS = ("hash", "deps", "orphan", "verify_by")
 SCOPES = ("deps", "body")
-VIAS = ("api", "mcp")  # how a note was written: the HTTP/CLI routes, or an agent's MCP proposal
+VIAS = ("api", "mcp", "git")  # how a note was written: the HTTP/CLI routes, an agent's MCP
+# proposal, or a commit message read by `enigram annotations mine-git` (application/git_notes.py)
 # What a note claims (code-page PRD): business rules need no code review; expected behaviour and
 # known issues claim how the code acts; technical is the developers' default.
 NOTE_TYPES = ("business_rule", "expected_behavior", "known_issue", "technical")

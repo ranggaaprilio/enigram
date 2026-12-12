@@ -259,10 +259,13 @@ async def propose_annotation(
     *,
     api_key: str | None = None,
     memory: MemoryRepository | None = None,
+    via: str = "mcp",
+    note_type: str = DEFAULT_NOTE_TYPE,
 ) -> Annotation:
-    """An agent's note: always `proposed`, via "mcp"; only a maintainer other than `actor` may
-    approve it (domain.may_verify), and the conflict check runs then. With `memory_id`, the text
-    defaults to that memory, which must belong to `api_key` (None on stdio and without keys)."""
+    """An agent's note: always `proposed`, via "mcp" (or "git": a commit message, by "git");
+    only a maintainer other than `actor` may approve it (domain.may_verify), and the conflict
+    check runs then. With `memory_id`, the text defaults to that memory, which must belong to
+    `api_key` (None on stdio and without keys)."""
     _check_kind(proposal.target_kind, proposal.scope)
     found = None
     if proposal.memory_id is not None:  # checked even with `text`: it is stored on the note
@@ -295,11 +298,12 @@ async def propose_annotation(
             "text": text,
             "author": actor,
             "owner": actor,
-            "by": "agent",
+            "by": "agent" if via == "mcp" else via,
             "status": "proposed",
-            "via": "mcp",
+            "via": via,
             "question": question,
             "memory_id": proposal.memory_id,
+            "note_type": note_type,
         },
         actor,
     )

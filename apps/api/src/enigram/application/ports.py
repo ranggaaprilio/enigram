@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from enigram.domain.decision import Decisions, Question
     from enigram.domain.job import Job
     from enigram.domain.memory import Memory, MemorySearch
+    from enigram.domain.term import Term
 
 
 @dataclass(frozen=True)
@@ -721,6 +722,36 @@ class CodeGraphRepository(Protocol):
         ...
 
 
+class TermRepository(Protocol):
+    """Glossary terms of one workspace (domain/term.py); a name is unique in it, any case."""
+
+    async def ensure_schema(self) -> None: ...
+
+    async def create(self, fields: dict[str, Any], actor: str) -> "Term":
+        """`fields` are the Term fields minus id, author and timestamps; EnigramError when the
+        name (any case) is taken."""
+        ...
+
+    async def get(self, term_id: int) -> "Term | None": ...
+
+    async def find_name(self, name: str) -> "Term | None":
+        """The term with this name, any case and any status (rejected too)."""
+        ...
+
+    async def list(
+        self, *, status: str | None = None, q: str = "", limit: int = 200
+    ) -> list["Term"]:
+        """Verified first, then by name; `rejected` only when asked for by status; `q` keeps
+        those whose name, a synonym or the description contains it (any case)."""
+        ...
+
+    async def update(self, term_id: int, fields: dict[str, Any]) -> "Term":
+        """NotFound for an unknown id; EnigramError when a new name is taken."""
+        ...
+
+    async def delete(self, term_id: int) -> bool: ...
+
+
 class ConflictRepository(Protocol):
     """Docs-vs-code detection results (entity <-> symbol links, contradictions, one run per
     repository) and the LightRAG tables they are read from, scoped to one workspace."""
@@ -913,6 +944,8 @@ class Deps:
     new_annotations: Callable[[JobRepository], Awaitable[AnnotationRepository]]
     # new_conflicts(store): docs-vs-code results; open it after new_code_graph (FK to code_repos).
     new_conflicts: Callable[[JobRepository], Awaitable[ConflictRepository]]
+    # new_terms(store): the glossary (feature 3), sharing the store's pool like new_memory.
+    new_terms: Callable[[JobRepository], Awaitable[TermRepository]]
     # new_principals(store): API keys and roles (RBAC), sharing the store's pool like new_memory.
     new_principals: Callable[[JobRepository], Awaitable[PrincipalRepository]]
     # new_stats(store): the Dashboard's totals, read-only over the store's pool.

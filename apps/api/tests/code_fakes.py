@@ -29,6 +29,7 @@ from enigram.domain.code import (
 )
 from enigram.domain.decision import Decision, Decisions
 from enigram.domain.errors import EnigramError, NotFound
+from enigram.domain.term import Term
 
 SHA = "70ae60dbb609" + "0" * 28
 
@@ -469,6 +470,76 @@ class FakeCodeGraph:
     async def symbols_by_hash(self, repo_id, body_hashes):
         wanted = set(body_hashes)
         return [s for s in self.graphs[repo_id].symbols if s.body_hash in wanted]
+
+
+class FakeTerms:
+    """TermRepository in memory: the same name rule and order as Postgres."""
+
+    def __init__(self):
+        self.terms: dict[int, Term] = {}
+        self._last_id = 0
+        self._clock = datetime(2026, 12, 1, tzinfo=UTC)
+
+    def _now(self):
+        self._clock += timedelta(seconds=1)
+        return self._clock
+
+    async def ensure_schema(self):
+        pass
+
+    def _taken(self, name, own=None):
+        return any(t.name.lower() == name.lower() and t.id != own for t in self.terms.values())
+
+    async def create(self, fields, actor):
+        if self._taken(fields["name"]):
+            raise EnigramError(f"A term named {fields['name']!r} already exists")
+        self._last_id += 1
+        now = self._now()
+        term = Term(
+            id=self._last_id,
+            name=fields["name"],
+            description=fields.get("description", ""),
+            synonyms=tuple(fields.get("synonyms", ())),
+            status=fields["status"],
+            generation_status=fields.get("generation_status", "ok"),
+            links=tuple(fields.get("links", ())),
+            author=actor,
+            verified_by=fields.get("verified_by"),
+            verified_at=fields.get("verified_at"),
+            created_at=now,
+            updated_at=now,
+        )
+        self.terms[term.id] = term
+        return term
+
+    async def get(self, term_id):
+        return self.terms.get(term_id)
+
+    async def find_name(self, name):
+        return next((t for t in self.terms.values() if t.name.lower() == name.lower()), None)
+
+    async def list(self, *, status=None, q="", limit=200):
+        def keep(t):
+            if (t.status == "rejected") if status is None else (t.status != status):
+                return False
+            text = " ".join([t.name, *t.synonyms, t.description]).lower()
+            return q.lower() in text
+
+        found = [t for t in self.terms.values() if keep(t)]
+        return sorted(found, key=lambda t: (t.status != "verified", t.name.lower()))[:limit]
+
+    async def update(self, term_id, fields):
+        term = self.terms.get(term_id)
+        if term is None:
+            raise NotFound(f"No term {term_id}")
+        if "name" in fields and self._taken(fields["name"], term_id):
+            raise EnigramError(f"A term named {fields['name']!r} already exists")
+        changes = {k: tuple(v) if k in ("synonyms", "links") else v for k, v in fields.items()}
+        self.terms[term_id] = dataclasses.replace(term, **changes, updated_at=self._now())
+        return self.terms[term_id]
+
+    async def delete(self, term_id):
+        return self.terms.pop(term_id, None) is not None
 
 
 class FakeAnnotations:

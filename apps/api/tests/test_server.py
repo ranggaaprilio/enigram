@@ -3,7 +3,14 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 import pytest
-from code_fakes import FakeAnnotations, FakeCodeGraph, FakeConflicts, FakeDecider, noul
+from code_fakes import (
+    FakeAnnotations,
+    FakeCodeGraph,
+    FakeConflicts,
+    FakeDecider,
+    FakeTerms,
+    noul,
+)
 from manifest_files import save_manifest
 from mcp import Client
 from test_change_check import DISCOUNT, DROP_CHECK, TAX
@@ -16,6 +23,7 @@ from enigram.adapters.driving.mcp_server import AppContext, create_server
 from enigram.application.ports import ParsedGraph
 from enigram.domain.errors import EnigramError
 from enigram.domain.memory import Memory, MemorySearch
+from enigram.domain.term import TermLink
 
 
 class FakeMemoryStore:
@@ -86,8 +94,13 @@ def stdio_deps(deps, monkeypatch):
     async def new_conflicts(store):
         return FakeConflicts()
 
+    terms = FakeTerms()
+
+    async def new_terms(store):
+        return terms
+
     deps.new_code_graph, deps.new_conflicts = new_code_graph, new_conflicts
-    deps.new_annotations = new_annotations
+    deps.new_annotations, deps.new_terms = new_annotations, new_terms
     monkeypatch.setattr(mcp_server, "build_deps", lambda cfg: deps)
     return deps
 
@@ -125,6 +138,8 @@ async def test_lists_tools_without_ctx_in_schema(cfg, fake_rag):
         "propose_annotation",
         "get_conflicts",
         "check_change",
+        "search_terms",
+        "get_term",
         "check_readiness",
     ]
     assert tools[0].input_schema.get("properties", {}) == {}
@@ -636,3 +651,31 @@ async def test_stdio_serves_only_its_workspace(cfg, fake_rag):
     }
     assert other.is_error and "this server serves" in other.content[0].text
     assert not own.is_error
+
+
+async def test_search_and_get_terms_hide_rejected(cfg, fake_rag, stdio_deps):
+    terms = await stdio_deps.new_terms(None)
+    doc = TermLink("document", "tracker.md", None, "llm_pick")
+    for name, status, synonyms in [
+        ("Event data", "proposed", ("custom properties",)),
+        ("Website", "verified", ()),
+        ("Pixel", "rejected", ()),
+    ]:
+        await terms.create(
+            {"name": name, "status": status, "synonyms": synonyms, "links": (doc,)}, "lead"
+        )
+
+    async with Client(create_server(cfg), raise_exceptions=True) as client:
+        everything = (await client.call_tool("search_terms", {"query": ""})).structured_content
+        custom = (await client.call_tool("search_terms", {"query": "CUSTOM"})).structured_content
+        one = (await client.call_tool("get_term", {"name": "website"})).structured_content
+        rejected = await client.call_tool("get_term", {"name": "Pixel"})
+
+    assert [t["name"] for t in everything["result"]] == ["Website", "Event data"]
+    [event] = custom["result"]
+    assert (event["status"], event["synonyms"]) == ("proposed", ["custom properties"])
+    assert event["links"] == [
+        {"kind": "document", "ref": "tracker.md", "repo": None, "method": "llm_pick"}
+    ]
+    assert one["name"] == "Website" and one["status"] == "verified"
+    assert rejected.is_error

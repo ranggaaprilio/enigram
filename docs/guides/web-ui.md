@@ -152,6 +152,14 @@ Before saving it lists the notes already on that target, marks one that says the
 shows how answers will cite the note (or that they will not until a maintainer verifies it).
 ⌘/Ctrl+Enter saves.
 
+### Knowledge → Glossary
+
+`/knowledge?tab=glossary` lists business terms, verified first, with their synonyms, meaning and
+the code symbols and documents they live in (each link says whether a person chose it or a model
+picked it). Search matches the name, a synonym or the meaning. Contributors propose terms; a
+maintainer verifies, rejects, edits a checked term or deletes one. Drafts come from `enigram
+terms draft` (see [CLI](cli.md)).
+
 ### Graph
 
 `/graph` finds entities and relations whose name or description contains a phrase, then edits,

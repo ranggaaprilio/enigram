@@ -24,6 +24,7 @@ from enigram.adapters.driven.postgres_jobs import PostgresJobStore, open_store
 from enigram.adapters.driven.postgres_memory import PostgresMemoryStore
 from enigram.adapters.driven.postgres_principals import PostgresPrincipals
 from enigram.adapters.driven.postgres_stats import PostgresStats
+from enigram.adapters.driven.postgres_terms import PostgresTerms
 from enigram.adapters.driven.ragas_scorer import RagasScorer
 from enigram.adapters.driven.ts_graph_sidecar import TsGraphSidecar
 from enigram.application.decisions import FallbackDecider
@@ -41,6 +42,7 @@ from enigram.application.ports import (
     JobRepository,
     MemoryRepository,
     PrincipalRepository,
+    TermRepository,
 )
 from enigram.config import Config
 from enigram.domain.errors import EnigramError
@@ -71,6 +73,14 @@ async def _new_annotations(cfg: Config, store: JobRepository) -> AnnotationRepos
     notes = PostgresAnnotations(store.pool, cfg.workspace)
     await notes.ensure_schema()
     return notes
+
+
+async def _new_terms(cfg: Config, store: JobRepository) -> TermRepository:
+    # Like _new_memory: the glossary shares the job store's pool.
+    assert isinstance(store, PostgresJobStore)
+    terms = PostgresTerms(store.pool, cfg.workspace)
+    await terms.ensure_schema()
+    return terms
 
 
 async def _new_principals(cfg: Config, store: JobRepository) -> PrincipalRepository:
@@ -150,6 +160,7 @@ def build_deps(cfg: Config) -> Deps:
         new_annotations=partial(_new_annotations, cfg),
         new_principals=partial(_new_principals, cfg),
         new_conflicts=partial(_new_conflicts, cfg),
+        new_terms=partial(_new_terms, cfg),
         new_stats=partial(_new_stats, cfg),
         new_chat=partial(_new_chat, cfg),
         new_index_state=partial(_new_index_state, cfg),

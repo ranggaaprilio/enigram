@@ -7,25 +7,29 @@ import { cn } from '@/lib/utils'
 import { WsLink } from '@/workspace'
 import Annotations from './Annotations'
 import Code from './Code'
+import Glossary from './Glossary'
 
 // Plan item 5, A2: one page to read what the code does and the team's notes on it. Explore is
 // the former Code page, All notes the former Annotations table; the inbox is its own page
-// (Review). `?tab=notes` picks the table; old /code and /annotations links land here.
+// (Review). `?tab=notes` picks the table, `?tab=glossary` the business terms (ontology feature
+// 3); old /code and /annotations links land here.
 const TABS = [
   { key: 'explore', label: 'Explore' },
   { key: 'notes', label: 'All notes' },
+  { key: 'glossary', label: 'Glossary' },
 ] as const
 
 export default function Knowledge() {
   const [params] = useSearchParams()
   const access = useAccess()
-  const tab = params.get('tab') === 'notes' ? 'notes' : 'explore'
+  const asked = params.get('tab')
+  const tab = asked === 'notes' || asked === 'glossary' ? asked : 'explore'
 
   return (
     <section>
       <PageHeader
         title="Knowledge"
-        description="What the code does and what the team knows about it: browse features and files, or every note on code, graph entities and documents."
+        description="What the code does and what the team knows about it: browse features and files, every note on code, graph entities and documents, or the glossary of business terms."
         action={
           tab === 'notes' &&
           access.can('maintainer') && (
@@ -41,7 +45,7 @@ export default function Knowledge() {
         {TABS.map((t) => (
           <WsLink
             key={t.key}
-            to={t.key === 'notes' ? '/knowledge?tab=notes' : '/knowledge'}
+            to={t.key === 'explore' ? '/knowledge' : `/knowledge?tab=${t.key}`}
             aria-current={tab === t.key ? 'page' : undefined}
             className={cn(
               '-mb-px border-b-2 px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:no-underline',
@@ -52,7 +56,13 @@ export default function Knowledge() {
           </WsLink>
         ))}
       </nav>
-      {tab === 'notes' ? <Annotations embedded /> : <Code embedded />}
+      {tab === 'notes' ? (
+        <Annotations embedded />
+      ) : tab === 'glossary' ? (
+        <Glossary />
+      ) : (
+        <Code embedded />
+      )}
     </section>
   )
 }
