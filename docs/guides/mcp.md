@@ -60,6 +60,7 @@ If long calls time out, start `claude` with a higher `MCP_TOOL_TIMEOUT` (millise
 | `get_annotations` | The notes on one symbol | `viewer` |
 | `get_conflicts` | Notes and documents that contradict the code | `viewer` |
 | `check_change` | The verified notes a diff would break | `viewer` |
+| `check_readiness` | Whether the workspace can answer yet, and why not | `viewer` |
 | `add_memory`, `search_memory`, `delete_memory` | The agent's own memory (HTTP only) | `contributor` |
 | `propose_annotation` | Propose a note for a person to review | `contributor` |
 
@@ -182,6 +183,23 @@ An empty `violations` is a pass only for the symbols in `symbols`. Notes on call
 symbol, on entities and on documents are not checked, and the verdicts are a model's.
 
 :::
+
+### `check_readiness()`
+
+Says whether the workspace can answer yet, without calling a model. An empty answer is more often
+a workspace that is not set up than a question the sources cannot answer, so the server's MCP
+instructions ask agents to call it before their first question and when an answer comes back
+empty.
+
+- `ready`: false when `blockers` is not empty.
+- `blockers`: what makes every answer empty (no repository with symbols and no indexed document).
+- `warnings`: what makes some answers weaker or missing: a repository with no symbols, flow
+  summaries or code embeddings, a remote with newer commits or a failed remote check, documents
+  that failed or are still indexing, the decision layer being off.
+- `repos`: per indexed repository its commit, `flows`, `embeddings` and `remote` (`current`,
+  `behind`, `unreachable` or `unchecked`). `documents`: the documents by status.
+
+It shows no configuration values.
 
 ## Docs-vs-code detection
 

@@ -125,6 +125,7 @@ async def test_lists_tools_without_ctx_in_schema(cfg, fake_rag):
         "propose_annotation",
         "get_conflicts",
         "check_change",
+        "check_readiness",
     ]
     assert tools[0].input_schema.get("properties", {}) == {}
     tools = tools[1:]
@@ -140,6 +141,36 @@ async def test_lists_tools_without_ctx_in_schema(cfg, fake_rag):
     assert set(tools[2].input_schema["properties"]) == {"text", "workspace"}
     assert set(tools[3].input_schema["properties"]) == {"query", "limit", "workspace"}
     assert tools[3].annotations.read_only_hint and not tools[2].annotations.read_only_hint
+
+
+async def test_check_readiness_blocks_an_empty_workspace(cfg, fake_rag):
+    server = create_server(cfg)
+    async with Client(server, raise_exceptions=True) as client:
+        result = await client.call_tool("check_readiness", {})
+
+    assert "check_readiness" in server.instructions
+    data = result.structured_content
+    assert data["ready"] is False
+    assert "Nothing is indexed" in data["blockers"][0]
+    assert data["repos"] == [] and data["documents"] == {}
+
+
+async def test_check_readiness_reports_an_indexed_repository(cfg):
+    lifespan, state = _agent_world()
+    state["graph"].repos[1]["report"] = {"summaries": {"flows": 2}, "embeddings": {"texts": 9}}
+    async with Client(create_server(cfg, lifespan=lifespan)) as client:
+        result = await client.call_tool("check_readiness", {})
+
+    data = result.structured_content
+    assert data["ready"] is True
+    assert data["repos"][0]["repo"] == REPO
+    assert data["repos"][0]["flows"] == 2 and data["repos"][0]["remote"] == "unchecked"
+    # _agent_world has no decision layer.
+    assert data["decision_layer"] is False
+    assert data["warnings"] == [
+        "The decision layer is off: check_change is unavailable and answers skip the abstain "
+        "guard (whether the sources read contain what the question asks)"
+    ]
 
 
 async def test_query_returns_answer_and_sources_without_context(cfg, deps, fake_rag):
