@@ -90,9 +90,10 @@ tetap disimpan tapi tidak ada job. `DELETE /schema/{name}` kini menjawab 200 den
 - Docs: `docs/guides/repositories.md` (bagian SQL tables) dan referensi HTTP API.
 
 **Hasil W3 (2026-12-12):** bagian "Database schema" di bawah daftar sumber di halaman Pipeline
-(komponen `SchemaFiles`): daftar file, *Upload .sql* dan hapus untuk maintainer, hapus dengan
-konfirmasi karena mengindex ulang semua repo, dan job yang diantrekan langsung tampil di daftar
-repo. Viewer hanya melihat daftar. `read_file` pada `workspace-schema/...` yang tidak ada di Git
+(komponen `SchemaFiles`): daftar file dan hapus untuk maintainer, hapus dengan konfirmasi karena
+mengindex ulang semua repo, dan job yang diantrekan langsung tampil di daftar repo. Upload ada di
+drawer *Add source*, tab *Schema (.sql)* (owner 2026-12-12, setelah melihat versi pertama dengan
+tombol upload di bagian itu: orang mencari upload di Add source). Viewer hanya melihat daftar. `read_file` pada `workspace-schema/...` yang tidak ada di Git
 menjawab "an uploaded schema file, not in the repository; use find_symbol". Tampilan belum dicek
 di browser; tes komponen (vitest) lulus.
 

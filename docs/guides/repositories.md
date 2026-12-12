@@ -100,7 +100,7 @@ defines it, and a foreign key adds a `references` edge to its table. The job res
 `code.ddl` counts the files, statements, unparsed statements and tables.
 
 A database whose schema is not in the repository, or that several repositories share, can be
-uploaded once per workspace, under *Database schema* on the Pipeline page or with
+uploaded once per workspace, with *Add source → Schema (.sql)* on the Pipeline page or with
 `POST /schema` and a `.sql` file (a `pg_dump --schema-only`, or the
 migrations joined in order). Every repository's next code index reads it after its own `.sql`
 files, as `workspace-schema/<name>.sql`: at the end of the repository's last sequence of the

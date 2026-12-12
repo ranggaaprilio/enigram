@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Database, Trash2, Upload } from 'lucide-react'
-import { deleteSchema, listSchema, messageOf, uploadSchema, type Job } from '@/api'
+import { Database, Trash2 } from 'lucide-react'
+import { deleteSchema, listSchema, messageOf, type Job } from '@/api'
 import ErrorAlert from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 
@@ -9,9 +9,14 @@ const muted = 'm-0 text-[13px] text-muted-foreground'
 
 // The workspace's database schema files (plans/workspace-ddl.md): one database shared by several
 // repositories, or a schema no repository holds. Every repository's code index reads them with
-// its own .sql files; uploading or deleting one queues an index of every repository.
-export default function SchemaFiles(props: { canEdit: boolean; onJobs: (jobs: Job[]) => void }) {
-  const { canEdit, onJobs } = props
+// its own .sql files; uploading (Add source) or deleting one queues an index of every repository.
+// `version` changes after an upload, to list the files again.
+export default function SchemaFiles(props: {
+  canEdit: boolean
+  version: number
+  onJobs: (jobs: Job[]) => void
+}) {
+  const { canEdit, version, onJobs } = props
   const [files, setFiles] = useState<string[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -28,7 +33,7 @@ export default function SchemaFiles(props: { canEdit: boolean; onJobs: (jobs: Jo
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, version])
 
   async function change(action: () => Promise<{ jobs: Job[] }>, done: string) {
     setBusy(true)
@@ -45,39 +50,16 @@ export default function SchemaFiles(props: { canEdit: boolean; onJobs: (jobs: Jo
     }
   }
 
-  async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const picked = [...(e.target.files ?? [])]
-    e.target.value = '' // the same file again fires a change
-    for (const file of picked) await change(() => uploadSchema(file), `${file.name} uploaded`)
-  }
-
   return (
     <section aria-labelledby="schema-heading" className="mt-10 flex flex-col gap-3">
-      <div className="flex items-center gap-3">
-        <h2 id="schema-heading" className="m-0">
-          Database schema
-        </h2>
-        {canEdit && (
-          <Button asChild variant="outline" size="sm" className="ml-auto" disabled={busy}>
-            <label>
-              <Upload /> Upload .sql
-              <input
-                type="file"
-                multiple
-                accept=".sql"
-                className="sr-only"
-                disabled={busy}
-                onChange={(e) => void onPick(e)}
-              />
-            </label>
-          </Button>
-        )}
-      </div>
+      <h2 id="schema-heading" className="m-0">
+        Database schema
+      </h2>
       <p className={muted}>
         SQL files with the tables of a database this workspace's repositories share, or one no
         repository holds (a <code>pg_dump --schema-only</code>, or the migrations joined in order).
         Every repository reads them after its own .sql files; a change indexes every repository
-        again.
+        again.{canEdit && ' Upload one with Add source → Schema (.sql).'}
       </p>
       {error && <ErrorAlert>{error}</ErrorAlert>}
       {files && files.length === 0 && <p className={muted}>No schema files.</p>}

@@ -66,6 +66,7 @@ export default function Pipeline() {
   const [uploads, setUploads] = useState<Upload[]>([])
   const [adding, setAdding] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  const [schemaVersion, setSchemaVersion] = useState(0) // bumped by an upload from Add source
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   // Bumped after every load, so polling continues even when a retry fails with the same error.
@@ -129,6 +130,11 @@ export default function Pipeline() {
     const timer = setTimeout(() => void load(), POLL_MS)
     return () => clearTimeout(timer)
   }, [busy, loads, load])
+
+  // The repository indexes a schema upload or delete queued, followed like any other sync.
+  function schemaJobs(queued: Job[]) {
+    for (const j of queued) if (typeof j.payload.url === 'string') repoQueued(j, j.payload.url)
+  }
 
   function repoQueued(job: Job, url: string) {
     followed.current.set(job.id, url)
@@ -322,13 +328,7 @@ export default function Pipeline() {
         )
       )}
 
-      <SchemaFiles
-        canEdit={canEdit}
-        onJobs={(queued) => {
-          for (const j of queued)
-            if (typeof j.payload.url === 'string') repoQueued(j, j.payload.url)
-        }}
-      />
+      <SchemaFiles canEdit={canEdit} version={schemaVersion} onJobs={schemaJobs} />
 
       {canEdit && (
         <AddSourceSheet
@@ -338,6 +338,10 @@ export default function Pipeline() {
           uploads={uploads}
           onFiles={(files) => void uploadAll(files)}
           onRepoQueued={repoQueued}
+          onSchemaUploaded={(queued) => {
+            schemaJobs(queued)
+            setSchemaVersion((v) => v + 1)
+          }}
         />
       )}
       <SourceDetailSheet

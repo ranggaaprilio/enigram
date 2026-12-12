@@ -476,6 +476,7 @@ describe('Pipeline by role', () => {
   it('lists the schema files, uploads one and follows the repositories it queues', async () => {
     const user = userEvent.setup()
     const fetch = routes({
+      'GET /api/documents': { body: [row('paper')] }, // one "Add source" button, not the empty one
       'GET /api/schema': { body: { files: ['shared.sql'] } },
       'POST /api/schema': { status: 201, body: { name: 'db.sql', sha256: 'x', jobs: [repoJob()] } },
     })
@@ -483,13 +484,18 @@ describe('Pipeline by role', () => {
 
     const list = await screen.findByRole('list', { name: 'Schema files' })
     expect(within(list).getByText('shared.sql')).toBeInTheDocument()
+    const drawer = await openAdd(user)
+    await user.click(within(drawer).getByRole('tab', { name: 'Schema (.sql)' }))
     await user.upload(
-      screen.getByText('Upload .sql').querySelector('input') as HTMLInputElement,
+      within(drawer).getByLabelText('Schema files'),
       new File(['CREATE TABLE t (id INT);'], 'db.sql'),
     )
 
     expect(fetch).toHaveBeenCalledWith('/api/schema', expect.objectContaining({ method: 'POST' }))
     expect(await screen.findByText('1 in progress')).toBeInTheDocument()
+    // The drawer closes and the list is read again.
+    expect(screen.queryByRole('dialog', { name: 'Add source' })).toBeNull()
+    expect(fetch.mock.calls.filter(([url]) => url === '/api/schema').length).toBeGreaterThan(2)
   })
 
   it('asks before deleting a schema file', async () => {
@@ -515,7 +521,6 @@ describe('Pipeline by role', () => {
     page(asRole('viewer', <Pipeline />))
 
     expect(await screen.findByText('shared.sql')).toBeInTheDocument()
-    expect(screen.queryByText('Upload .sql')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Delete shared.sql' })).toBeNull()
   })
 })

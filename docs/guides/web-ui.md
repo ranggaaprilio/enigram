@@ -93,7 +93,8 @@ Work in progress comes first, then what failed; *All / Repositories / Files* and
 narrow it.
 
 - **Add source** (maintainers) opens a drawer: a Git repository (with an access token for a
-  private one, admins) or PDF and Markdown files to upload.
+  private one, admins), PDF and Markdown files to upload, or *Schema (.sql)*: the workspace's
+  database schema files (below).
 - A repository being synced shows the worker's stages as they happen: *Queued*, *Clone*,
   *Scan*, then *Code graph* and *Documents* when the scan found code or Markdown, with the time
   it has taken. When it ends the row says what changed (*Synced: …*) or why it failed. A sync
@@ -103,8 +104,8 @@ narrow it.
   and *Delete*.
 - **Database schema**, below the list: the workspace's schema `.sql` files, which every
   repository's code index reads (see [SQL tables](repositories.md#sql-tables-and-pii-marks)).
-  Maintainers upload (*Upload .sql*) and delete them; either queues an index of every
-  repository, shown in the list above, and a delete asks first.
+  Maintainers upload them with *Add source → Schema (.sql)* and delete them here; either queues
+  an index of every repository, shown in the list above, and a delete asks first.
 
 See [Index a Git repository](repositories.md).
 
