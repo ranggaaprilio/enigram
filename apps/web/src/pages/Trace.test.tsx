@@ -128,6 +128,42 @@ describe('Trace', () => {
     ).toBeInTheDocument()
   })
 
+  it("lists an agent answer's steps and hides the empty documents-only sections", async () => {
+    const trace = [
+      { tool: 'search_code', args: { repo: 'umami', query: 'website' }, chars: 1234 },
+      { tool: 'read_file', args: { path: 'src/app/api/websites/route.ts' }, chars: 2400 },
+    ]
+    const agent = {
+      ...record.result!,
+      mode: 'enigram-agent' as const,
+      chunks: [],
+      entities: [],
+      relations: [],
+      extra: { trace },
+    }
+    mockFetch({ 'GET /api/queries/23': { body: { ...record, result: agent } } })
+
+    renderAt('/trace/23')
+
+    expect(await screen.findByText('Agent steps (2)')).toBeInTheDocument()
+    expect(screen.getByText('repo="umami" query="website"')).toBeInTheDocument()
+    expect(screen.getByText('path="src/app/api/websites/route.ts"')).toBeInTheDocument()
+    expect(screen.getByText('1,234 chars')).toBeInTheDocument()
+    for (const title of ['Chunks (0)', 'Entities (0)', 'Relations (0)'])
+      expect(screen.queryByText(title)).toBeNull()
+    expect(screen.getByText('Sources (1)')).toBeInTheDocument()
+  })
+
+  it('keeps the empty sections of a documents answer, which searched and found nothing', async () => {
+    const empty = { ...record.result!, chunks: [], entities: [], relations: [] }
+    mockFetch({ 'GET /api/queries/23': { body: { ...record, result: empty } } })
+
+    renderAt('/trace/23')
+
+    expect(await screen.findByText('Chunks (0)')).toBeInTheDocument()
+    expect(screen.queryByText(/Agent steps/)).toBeNull()
+  })
+
   it('shows the stored error of a failed query', async () => {
     mockFetch({
       'GET /api/queries/9': {
