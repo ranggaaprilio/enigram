@@ -112,14 +112,18 @@ def test_schema_upload_list_replace_and_delete(env, pg_cfg):
     created = client.post("/schema", files={"file": ("db.sql", sql, "application/sql")})
 
     assert created.status_code == 201
-    assert created.json() == {"name": "db.sql", "sha256": hashlib.sha256(sql).hexdigest()}
+    assert created.json() == {
+        "name": "db.sql",
+        "sha256": hashlib.sha256(sql).hexdigest(),
+        "jobs": [],  # no repository in this workspace
+    }
     assert (books_dir(pg_cfg) / "db.sql").read_bytes() == sql
     _upload(client, "Paper One.pdf")  # a document beside it is not a schema file
     replaced = client.post("/schema", files={"file": ("db.sql", b"-- v2", "application/sql")})
     assert replaced.status_code == 201
     assert client.get("/schema").json() == {"files": ["db.sql"]}
     assert [j.payload.get("book") for j in store.jobs] == ["Paper-One"]  # no job for schema
-    assert client.delete("/schema/db.sql").status_code == 204
+    assert client.delete("/schema/db.sql").json() == {"name": "db.sql", "jobs": []}
     assert client.get("/schema").json() == {"files": []}
     assert client.delete("/schema/db.sql").status_code == 404
     assert client.delete("/schema/Paper%20One.pdf").status_code == 404
@@ -964,6 +968,35 @@ def test_schema_upload_needs_a_maintainer(notes_env):
 
     assert refused.status_code == 403 and "maintainer" in refused.json()["detail"]
     assert client.get("/schema", headers=_bearer(WEB_KEY)).json() == {"files": []}
+
+
+def test_schema_change_queues_an_index_of_every_repository(notes_env):
+    client, store, graph, _, _ = notes_env
+    app, api_repo = "https://github.com/org/app", "https://github.com/org/api"
+    running, queued = "https://github.com/org/running", "https://github.com/org/queued"
+    for i, url in enumerate([api_repo, running, queued], start=2):
+        graph.repos[i] = {**graph.repos[1], "id": i, "url": url, "ref": "v2" if i == 2 else None}
+    asyncio.run(store.enqueue("index_repo", {"url": running}))
+    asyncio.run(store.enqueue("index_repo", {"url": queued}))
+    asyncio.run(store.claim())  # the running one may have read the files already
+    laptop = _bearer(LAPTOP_KEY)
+    upload = {"file": ("db.sql", b"CREATE TABLE t (id INT);", "application/sql")}
+
+    created = client.post("/schema", files=upload, headers=laptop).json()
+
+    # The queued job reads the new file itself; every other repository gets a job.
+    schema = {"trigger": "schema", "api_key": "laptop-a"}
+    assert [(j["kind"], j["payload"]) for j in created["jobs"]] == [
+        ("index_repo", {"url": app, **schema}),
+        ("index_repo", {"url": api_repo, **schema, "ref": "v2"}),
+        ("index_repo", {"url": running, **schema}),
+    ]
+    # The same content again changes nothing.
+    assert client.post("/schema", files=upload, headers=laptop).json()["jobs"] == []
+    for job in list(store.jobs):
+        asyncio.run(store.finish(job.id, "done"))
+    deleted = client.delete("/schema/db.sql", headers=laptop).json()
+    assert len(deleted["jobs"]) == 4
 
 
 def test_delete_annotation_by_author_or_maintainer(notes_env):

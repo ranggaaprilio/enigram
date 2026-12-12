@@ -106,8 +106,8 @@ files, as `workspace-schema/<name>.sql`: at the end of the repository's last seq
 same dialect, so its `CREATE TABLE` replaces a table of that name and its `ALTER TABLE` adds to
 one; without such a sequence it stands alone. The dialect comes from the file name, as for
 repository files (`clickhouse.sql`), else Postgres. The table edges and PII marks below apply to
-those tables too. A repository picks the file up on its next index; `code.ddl.uploaded` counts
-the files read. `read_file` cannot open the file, which is not in Git; `find_symbol` shows each
+those tables too. Uploading or deleting a file queues an index of every repository in the
+workspace (trigger `schema`); `code.ddl.uploaded` counts the files read. `read_file` cannot open the file, which is not in Git; `find_symbol` shows each
 table's statement.
 
 SQL strings in the code link symbols to those tables. A string passed to `rawQuery`, `query`,

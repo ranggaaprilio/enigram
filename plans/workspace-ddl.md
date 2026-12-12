@@ -71,6 +71,14 @@ Beda dari rencana:
   embedding untuk simbol yang berubah, jadi biayanya kecil.
 - `check_change` dan `find_symbol` tidak berubah.
 
+**Hasil W2 (2026-12-12):** upload (dengan isi berbeda) dan hapus mengantrekan job `index_repo`
+untuk setiap repo di workspace, dengan `trigger: "schema"` (tampil di riwayat index repo).
+Repo yang job-nya masih antre dilewati, karena job itu akan membaca file baru. Repo yang job-nya
+sedang berjalan tetap mendapat job baru, karena job itu mungkin sudah membaca file lama.
+Upload dengan isi sama tidak mengantrekan apa pun. Kalau anggaran token harian habis, file
+tetap disimpan tapi tidak ada job. `DELETE /schema/{name}` kini menjawab 200 dengan `jobs`, bukan
+204. Biaya index ulang tanpa perubahan kode belum diukur di Docker.
+
 ### W3: tampilan dan sitasi
 
 - Halaman Pipeline (atau Setup) mendapat bagian "Database schema": daftar file, tombol upload

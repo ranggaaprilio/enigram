@@ -57,9 +57,9 @@ A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens cou
 | `POST /documents` (multipart `file`) | Save a PDF/Markdown file and queue it (202). 200 if already indexed unchanged; 409 if a different version is indexed or queued |
 | `GET /documents` | Indexed and queued documents with status |
 | `DELETE /documents/{book}` | Queue deleting a document: its index entries, parsed files and uploaded file (202; 404 unknown; 409 while it has a job) |
-| `POST /schema` (multipart `file`) | Save a workspace schema `.sql` file (201, with its `sha256`); the same name replaces it. Read by each repository's next code index (see [SQL tables](../guides/repositories.md#sql-tables-and-pii-marks)) |
+| `POST /schema` (multipart `file`) | Save a workspace schema `.sql` file (201, with its `sha256`) and queue an index of every repository in the workspace (`jobs`; a repository with a queued job is left to it, none once the daily budget is used up). The same name replaces the file; the same content queues nothing. See [SQL tables](../guides/repositories.md#sql-tables-and-pii-marks) |
 | `GET /schema` | The workspace's schema file names |
-| `DELETE /schema/{name}` | Delete a schema file (204; 404 unknown) |
+| `DELETE /schema/{name}` | Delete a schema file and queue an index of every repository, as above (`jobs`; 404 unknown) |
 | `GET /jobs/{id}` | One indexing job: status, result (chunks, timings, report), error |
 
 ## Repositories and code

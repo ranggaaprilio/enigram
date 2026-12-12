@@ -705,7 +705,7 @@ export type RemoteStatus = 'current' | 'behind' | 'unreachable' | 'unchecked'
 export interface IndexRun {
   job_id: number
   status: string // queued | running | done | failed | budget_exceeded
-  trigger: string | null // manual | poll | webhook
+  trigger: string | null // manual | poll | webhook | schema
   created_at: string
   finished_at: string | null
   secs: number | null
