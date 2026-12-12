@@ -49,6 +49,10 @@ class KnowledgeEngine(Protocol):
         """What query would read (sources, chunks, entities, relations), with no answer."""
         ...
 
+    async def chunk_similarity(self, text: str, limit: int) -> list[tuple[str, float]]:
+        """(chunk id, cosine similarity) of the document chunks nearest to `text`, best first."""
+        ...
+
     async def clear_query_cache(self) -> int:
         """Delete the cached answers only; returns how many were dropped."""
         ...
