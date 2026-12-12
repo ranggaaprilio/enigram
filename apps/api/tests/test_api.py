@@ -527,6 +527,7 @@ def test_mcp_over_http_lists_the_tools(keyed_env):
         "propose_annotation",
         "get_conflicts",
         "check_change",
+        "check_readiness",
     ]
 
 
