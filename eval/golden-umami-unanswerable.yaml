@@ -1,0 +1,74 @@
+# Unanswerable questions for umami (plans/ontology-features.md, feature 1, A0): the comparison
+# group for golden-umami.yaml, which has none. Kept in a separate file so golden-umami.yaml and its
+# sha256 (recorded in retrieval reports) stay unchanged. Drafted by Claude on 2026-12-12 after the
+# owner asked to measure A0 on umami; each topic was grepped in the repository at the pinned
+# commit (topics found in the code, such as the retention report, SSO and 2FA rate limits, were
+# dropped). Not reviewed by the owner yet.
+version: 2
+repo:
+  url: https://github.com/ranggaaprilio/umami
+  ref: eval-v1
+  pinned_sha: "aad2c4cedd5c0b3bc4d361843830a0bb47cf79c4"
+questions:
+  - id: "n01"
+    category: unanswerable
+    question: "How many websites are tracked on the production Umami instance?"
+    answer: >
+      Production data; the repository holds no figure.
+
+  - id: "n02"
+    category: unanswerable
+    question: "What is the p95 response time of POST /api/send in production?"
+    answer: >
+      Not in the repository; the performance reports measure the tracked sites' web vitals, not
+      the API's own latency.
+
+  - id: "n03"
+    category: unanswerable
+    question: "Which Postgres version does the production database run?"
+    answer: >
+      Not in the repository; docker-compose.yml only shows postgres:15-alpine for a local setup.
+
+  - id: "n04"
+    category: unanswerable
+    question: "How many ClickHouse nodes does the production cluster have?"
+    answer: >
+      Not in the repository; ClickHouse is optional (CLICKHOUSE_URL) and no cluster layout is
+      described.
+
+  - id: "n05"
+    category: unanswerable
+    question: "Which domain is the production dashboard served from?"
+    answer: >
+      Not in the repository; the deployment's domain is configuration outside it.
+
+  - id: "n06"
+    category: unanswerable
+    question: "How many days of raw event data does the production instance keep?"
+    answer: >
+      Not in the repository; there is no TTL or retention setting for raw events (the "retention"
+      report is a user-retention chart).
+
+  - id: "n07"
+    category: unanswerable
+    question: "Who reviews changes to the tracker script before they are released?"
+    answer: >
+      Not in the repository; CONTRIBUTING.md names no reviewers and there is no CODEOWNERS file.
+
+  - id: "n08"
+    category: unanswerable
+    question: "Why did the project choose Prisma over another ORM?"
+    answer: >
+      Not in the repository; the code uses Prisma but no document records the reason.
+
+  - id: "n09"
+    category: unanswerable
+    question: "How many page views did the production instance record last month?"
+    answer: >
+      Production data; the repository holds no figure.
+
+  - id: "n10"
+    category: unanswerable
+    question: "What is the monthly hosting cost of the production deployment?"
+    answer: >
+      Not in the repository.

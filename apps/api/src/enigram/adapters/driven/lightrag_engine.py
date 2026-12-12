@@ -142,6 +142,21 @@ class LightRagEngine:
         # PGDocStatusStorage returns [] instead of [None, ...] when none of the ids is stored.
         return await self.rag.doc_status.get_by_ids(ids) or [None] * len(ids)
 
+    async def chunk_similarity(self, text: str, limit: int) -> list[tuple[str, float]]:
+        """(chunk id, cosine similarity) of the chunks nearest to `text`, best first. LightRAG's
+        own vector query returns no distance, so this runs the same scan with the similarity."""
+        vdb = self.rag.chunks_vdb
+        vector = (await vdb.embedding_func([text], context="query"))[0]
+        halfvec = getattr(vdb.db, "vector_index_type", None) == "HNSW_HALFVEC"
+        cast = "halfvec" if halfvec else "vector"
+        rows = await vdb.db.query(
+            f"SELECT id, 1 - (content_vector <=> $2::{cast}) AS sim FROM {vdb.table_name} "
+            f"WHERE workspace = $1 ORDER BY content_vector <=> $2::{cast} LIMIT $3",
+            [vdb.workspace, vector, limit],
+            multirows=True,
+        )
+        return [(r["id"], float(r["sim"])) for r in rows or []]
+
     async def document_ids(self, book: str) -> list[str]:
         """Read from doc status, not from parsed/<book>.chunks.jsonl: that file may be gone or
         newer than the index. The anchored pattern keeps book "a" from matching the documents of

@@ -186,6 +186,18 @@ def _build_parser() -> argparse.ArgumentParser:
     retrieval.add_argument(
         "--answers", type=Path, help="an enigram-agent answers file (data/eval/answers-*.json)"
     )
+    answerability = gsub.add_parser(
+        "answerability",
+        help="no answer: split each question into phrases (one model call), look each up and "
+        "report whether one similarity threshold separates answerable from unanswerable "
+        "questions (code set: unanswerable + dev behavior; plans/ontology-features.md, A0)",
+    )
+    answerability.add_argument(
+        "--file",
+        type=Path,
+        action="append",
+        help="golden YAML; repeat for sets of the same repository (default: eval/golden.yaml)",
+    )
     for p in (check, answer, route, retrieval):
         p.add_argument("--file", type=Path, default=Path("eval/golden.yaml"), help="golden YAML")
     # Literal copy of golden_run.SYSTEMS so parsing never imports LightRAG; a test keeps them equal.
@@ -752,6 +764,22 @@ async def _golden_route(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+async def _golden_answerability(cfg: Config, args: argparse.Namespace) -> int:
+    from enigram.application.evaluation.answerability_eval import (
+        run_answerability_eval,
+        write_answerability_report,
+    )
+    from enigram.bootstrap import build_deps
+
+    files = args.file or [Path("eval/golden.yaml")]
+    run = await run_answerability_eval(cfg, build_deps(cfg), files)
+    print(" · ".join(f"{k} {v}" for k, v in run["summary"].items()))
+    if run["unscored"]:
+        print(f"not split (unscored): {', '.join(run['unscored'])}")
+    print(f"report: {write_answerability_report(cfg, run)}")
+    return 0
+
+
 async def _golden_retrieval(cfg: Config, args: argparse.Namespace) -> int:
     from enigram.application.evaluation.retrieval_eval import (
         run_retrieval_eval,
@@ -920,6 +948,8 @@ def main(argv: list[str] | None = None) -> int:
                 return asyncio.run(_golden_route(cfg, args))
             if args.golden_command == "retrieval":
                 return asyncio.run(_golden_retrieval(cfg, args))
+            if args.golden_command == "answerability":
+                return asyncio.run(_golden_answerability(cfg, args))
             if args.golden_command == "blind":
                 return _golden_blind(cfg, args)
             if args.golden_command == "unblind":

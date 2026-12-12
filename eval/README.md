@@ -4,6 +4,7 @@
 |---|---|---|
 | `golden.yaml` | Code golden set v2 (Enigram Code Knowledge PRD): questions about one TypeScript repository at a pinned commit | `uv run enigram golden check` |
 | `golden-docs.yaml` | Document golden set (web PRD): questions about the indexed Markdown/PDF documents | `uv run enigram golden check --file eval/golden-docs.yaml` |
+| `golden-umami-unanswerable.yaml` | 10 unanswerable questions about umami, the comparison group for `golden-umami.yaml` in the answerability measurement (plans/ontology-features.md, A0); drafted by Claude, not owner-reviewed | `uv run enigram golden answerability --file eval/golden-umami.yaml --file eval/golden-umami-unanswerable.yaml` |
 
 ## Format v2 (`golden.yaml`)
 
