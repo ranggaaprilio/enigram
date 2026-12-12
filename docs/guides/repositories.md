@@ -91,6 +91,26 @@ anything from the repository:
 | Express | Routes with their mount paths |
 | None recognised | The exported functions nothing in the repository calls, marked `root` |
 
+### SQL tables and PII marks
+
+The `.sql` files of a repository with a code graph add symbols of kind `table` and `column`: the
+files of a migrations folder are applied in path order, and any other `.sql` file stands alone.
+A migrations folder next to a schema `.sql` file is skipped. A column sits on the line that
+defines it, and a foreign key adds a `references` edge to its table. The job result's
+`code.ddl` counts the files, statements, unparsed statements and tables.
+
+A column whose name marks it as personal data gets the decorator `pii:<category>`
+(`pii:email_address`, `pii:credential`). The marks come from name rules taken from
+NVIDIA/auto-ontology: only names are read, never values, and a vague name (`data`, `info`) is
+not marked. The symbol page shows the mark, and [`check_change`](mcp.md#check_changediff-repo-ref)
+lists the touched columns that carry one.
+
+With `PII_LLM=on`, the chat model also judges the columns the rules leave open: one call per
+table, with the table name and the column names and types. A table that has not changed since the
+last index keeps its marks without a call. On umami this caught 10 of 12 clearly personal columns
+where the rules alone caught 1. It cost about 24k tokens, and it also marks pseudonymous ids
+(`session_id`, `user_id`, click ids). Off by default.
+
 ### Summaries and flows
 
 The generator then writes a summary of every symbol an entry point reaches and a step-by-step

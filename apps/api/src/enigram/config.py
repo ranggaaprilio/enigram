@@ -283,6 +283,10 @@ class Config:
     # citations by the decision layer, recorded in extra["verification"] only (off by default:
     # it sends that text to the decision provider and costs a call per answer).
     verify_answers: bool = False
+    # PII_LLM=on: at index, the chat model judges the SQL columns the PII name rules leave open,
+    # one call per table, reused while the table is unchanged (plans/ontology-features.md, D2b).
+    # Off by default: it spends index tokens and its umami measurement uses draft labels.
+    pii_llm: bool = False
     # VERIFY_BADGES=code,document: the origins whose sentences may show their verdict (web, API,
     # CLI, MCP). Empty (default): verdicts stay in the trace. Name an origin only after its
     # measurement passed (plans/answer-verification.md).
@@ -463,6 +467,7 @@ class Config:
             ).expanduser(),
             code_javascript=_on_off("CODE_JAVASCRIPT"),
             verify_answers=_verify_answers(),
+            pii_llm=_on_off("PII_LLM"),
             verify_badges=_verify_badges(),
             blob_url=_blob_url(),
             shutdown_grace_secs=_shutdown_grace_secs(),
