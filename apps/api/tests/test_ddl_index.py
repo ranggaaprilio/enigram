@@ -76,6 +76,7 @@ def test_migrations_apply_in_order(tmp_path):
         "unparsed": 0,
         "unresolved": 0,
         "skipped_migrations": [],
+        "uploaded": 0,
         "tables": 2,
         "columns": 5,
         "pii_columns": 0,
@@ -206,3 +207,42 @@ def test_a_column_sits_on_its_own_line_and_carries_its_pii_mark(tmp_path):
     assert by["user.theme"].decorators == ()
     assert by["user"].body == 'CREATE TABLE "user" (\n' + by["user"].body.split("\n", 1)[1]
     assert report["pii_columns"] == 2
+
+
+def test_uploaded_schema_merges_into_the_repository_sequence(tmp_path):
+    repo, uploads = tmp_path / "repo", tmp_path / "uploads"
+    _write(repo, {"prisma/migrations/01_init/migration.sql": INIT})
+    _write(
+        uploads,
+        {
+            "b-extra.sql": 'ALTER TABLE "website" ADD COLUMN "domain" TEXT;\n',
+            "a-audit.sql": 'CREATE TABLE "team" ("team_id" UUID, "plan" TEXT);\n',
+            "clickhouse.sql": "CREATE TABLE umami.website_event (event_id UUID) ENGINE = Log;\n",
+        },
+    )
+    files = {p.name: p for p in uploads.iterdir()}
+
+    symbols, _, report = index_ddl(repo, files)
+
+    by = _by_name(symbols)
+    # ALTER extends the repository's table, a CREATE of the same name replaces it (name order).
+    assert by["website.domain"].file == "workspace-schema/b-extra.sql"
+    assert by["team"].file == "workspace-schema/a-audit.sql"
+    assert "team.plan" in by and "team.name" not in by
+    # No ClickHouse sequence in the repository: the file is a sequence of its own.
+    assert by["umami.website_event"].file == "workspace-schema/clickhouse.sql"
+    assert report["uploaded"] == 3 and report["unresolved"] == 0
+
+
+def test_uploaded_schema_alone_without_repository_sql(tmp_path):
+    upload = tmp_path / "schema.sql"
+    upload.write_text(INIT)
+
+    symbols, _, report = index_ddl(tmp_path / "empty", {"schema.sql": upload})
+
+    assert {s.qualified_name for s in symbols if s.kind == "table"} == {
+        "team",
+        "website",
+        "old_log",
+    }
+    assert (report["files"], report["uploaded"]) == (1, 1)

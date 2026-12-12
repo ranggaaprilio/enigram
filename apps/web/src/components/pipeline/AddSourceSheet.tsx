@@ -1,7 +1,15 @@
 import { useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Check, CircleAlert, FileUp, GitBranch, Loader2, Upload as UploadIcon } from 'lucide-react'
-import { indexRepo, messageOf, type Job } from '../../api'
+import {
+  Check,
+  CircleAlert,
+  Database,
+  FileUp,
+  GitBranch,
+  Loader2,
+  Upload as UploadIcon,
+} from 'lucide-react'
+import { indexRepo, messageOf, uploadSchema, type Job } from '../../api'
 import ErrorAlert from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,14 +32,16 @@ export interface Upload {
   jobId?: number
 }
 
-type Tab = 'repo' | 'files'
+type Tab = 'repo' | 'files' | 'schema'
 
 const TABS: { id: Tab; label: string; icon: typeof GitBranch }[] = [
   { id: 'repo', label: 'Git repository', icon: GitBranch },
   { id: 'files', label: 'Upload files', icon: UploadIcon },
+  { id: 'schema', label: 'Schema (.sql)', icon: Database },
 ]
 
-// Adding a source: a Git repository to keep in sync, or PDF and Markdown files.
+// Adding a source: a Git repository to keep in sync, PDF and Markdown files, or the workspace's
+// database schema files (plans/workspace-ddl.md), which every repository's code index reads.
 export default function AddSourceSheet({
   open,
   onOpenChange,
@@ -39,6 +49,7 @@ export default function AddSourceSheet({
   uploads,
   onFiles,
   onRepoQueued,
+  onSchemaUploaded,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -46,6 +57,7 @@ export default function AddSourceSheet({
   uploads: Upload[]
   onFiles: (files: File[]) => void
   onRepoQueued: (job: Job, url: string) => void
+  onSchemaUploaded: (jobs: Job[]) => void // the repository indexes the upload queued
 }) {
   const [tab, setTab] = useState<Tab>('repo')
   const [url, setUrl] = useState('')
@@ -75,6 +87,33 @@ export default function AddSourceSheet({
     }
   }
 
+  async function sendSchema(files: File[]) {
+    setSending(true)
+    try {
+      const queued: Job[] = []
+      for (const file of files) queued.push(...(await uploadSchema(file)).jobs)
+      setError(null)
+      const names = files.map((f) => f.name).join(', ')
+      toast.success(
+        queued.length
+          ? `${names} uploaded; ${queued.length} repositories queued for indexing`
+          : `${names} uploaded`,
+      )
+      onSchemaUploaded(queued)
+      onOpenChange(false)
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  function onPickSchema(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (files.length) void sendSchema(files)
+  }
+
   function onPick(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? [])
     event.target.value = ''
@@ -102,7 +141,7 @@ export default function AddSourceSheet({
           <div
             role="tablist"
             aria-label="Source type"
-            className="grid grid-cols-2 gap-1 rounded-md bg-card p-1"
+            className="grid grid-cols-3 gap-1 rounded-md bg-card p-1"
           >
             {TABS.map(({ id, label, icon: Icon }) => (
               <button
@@ -112,7 +151,10 @@ export default function AddSourceSheet({
                 id={`add-tab-${id}`}
                 aria-controls={`add-panel-${id}`}
                 aria-selected={tab === id}
-                onClick={() => setTab(id)}
+                onClick={() => {
+                  setTab(id)
+                  setError(null) // one error state for the repository and schema forms
+                }}
                 className={cn(
                   'flex items-center justify-center gap-2 rounded-[6px] px-3 py-1.5 text-sm text-muted-foreground transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/25 focus-visible:outline-none',
                   tab === id && 'bg-background font-medium text-foreground shadow-xs',
@@ -175,6 +217,41 @@ export default function AddSourceSheet({
                 {sending ? <Loader2 className="animate-spin" /> : <GitBranch />} Start sync
               </Button>
             </form>
+          ) : tab === 'schema' ? (
+            <div
+              id="add-panel-schema"
+              role="tabpanel"
+              aria-labelledby="add-tab-schema"
+              className="flex flex-col gap-4"
+            >
+              <p className="m-0 text-[13px] text-muted-foreground">
+                The tables of a database this workspace's repositories share, or one no repository
+                holds: a <code>pg_dump --schema-only</code>, or the migrations joined in order.
+                Every repository reads it after its own .sql files, so uploading indexes every
+                repository again. A file of the same name is replaced.
+              </p>
+              <label className="flex min-h-32 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border-[1.5px] border-dashed border-input bg-card px-5 py-6 text-center text-muted-foreground transition-colors hover:border-ring has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/25">
+                <input
+                  type="file"
+                  multiple
+                  accept=".sql"
+                  aria-label="Schema files"
+                  className="sr-only"
+                  disabled={sending}
+                  onChange={onPickSchema}
+                />
+                {sending ? (
+                  <Loader2 className="mb-1 size-6 animate-spin" aria-hidden />
+                ) : (
+                  <Database className="mb-1 size-6" aria-hidden />
+                )}
+                <strong className="text-base font-medium text-foreground">Choose .sql files</strong>
+                <span>
+                  or <span className="text-link">browse</span> your computer
+                </span>
+              </label>
+              {error && <ErrorAlert>{error}</ErrorAlert>}
+            </div>
           ) : (
             <div
               id="add-panel-files"

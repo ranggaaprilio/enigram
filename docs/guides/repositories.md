@@ -99,6 +99,18 @@ A migrations folder next to a schema `.sql` file is skipped. A column sits on th
 defines it, and a foreign key adds a `references` edge to its table. The job result's
 `code.ddl` counts the files, statements, unparsed statements and tables.
 
+A database whose schema is not in the repository, or that several repositories share, can be
+uploaded once per workspace, with *Add source → Schema (.sql)* on the Pipeline page or with
+`POST /schema` and a `.sql` file (a `pg_dump --schema-only`, or the
+migrations joined in order). Every repository's next code index reads it after its own `.sql`
+files, as `workspace-schema/<name>.sql`: at the end of the repository's last sequence of the
+same dialect, so its `CREATE TABLE` replaces a table of that name and its `ALTER TABLE` adds to
+one; without such a sequence it stands alone. The dialect comes from the file name, as for
+repository files (`clickhouse.sql`), else Postgres. The table edges and PII marks below apply to
+those tables too. Uploading or deleting a file queues an index of every repository in the
+workspace (trigger `schema`); `code.ddl.uploaded` counts the files read. `read_file` cannot open the file, which is not in Git, and says so; `find_symbol`
+shows each table's statement.
+
 SQL strings in the code link symbols to those tables. A string passed to `rawQuery`, `query`,
 `execute`, `raw`, a `sql` tag or Prisma's `$queryRaw` family adds a `reads_table` or
 `writes_table` edge from the function to each table the SQL names. INSERT, UPDATE, DELETE and

@@ -414,6 +414,24 @@ export function uploadDocument(file: File) {
   return request<UploadResult>('/documents', { method: 'POST', body: form })
 }
 
+// The workspace's schema .sql files (plans/workspace-ddl.md): every repository's code index reads
+// them; a change queues an index of every repository (`jobs`).
+export const listSchema = () => request<{ files: string[] }>('/schema')
+
+export function uploadSchema(file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request<{ name: string; sha256: string; jobs: Job[] }>('/schema', {
+    method: 'POST',
+    body: form,
+  })
+}
+
+export const deleteSchema = (name: string) =>
+  request<{ name: string; jobs: Job[] }>(`/schema/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  })
+
 export const getJob = (id: number) => request<Job>(`/jobs/${id}`)
 // The queued and running jobs, oldest first.
 export const listActiveJobs = () => request<Job[]>('/jobs')
@@ -705,7 +723,7 @@ export type RemoteStatus = 'current' | 'behind' | 'unreachable' | 'unchecked'
 export interface IndexRun {
   job_id: number
   status: string // queued | running | done | failed | budget_exceeded
-  trigger: string | null // manual | poll | webhook
+  trigger: string | null // manual | poll | webhook | schema
   created_at: string
   finished_at: string | null
   secs: number | null

@@ -19,6 +19,7 @@ from enigram.application.agent_loop import (
     READ_MAX_LINES,
     SKIP_DIRS,
 )
+from enigram.application.ddl_index import UPLOADED_DIR
 from enigram.application.repo_auth import scrub
 from enigram.application.repo_sync import (
     REPO_CLONE_TIMEOUT_SECS,
@@ -191,6 +192,9 @@ class GitTools:
         if isinstance(rel, tuple):
             return rel[0]
         entry = self._entry(rel) if rel else None
+        if entry is None and rel and rel.startswith(f"{UPLOADED_DIR}/"):
+            # Not in Git: uploaded to the workspace (plans/workspace-ddl.md, W3).
+            return f"{path}: an uploaded schema file, not in the repository; use find_symbol"
         if entry is None or entry[1] != "blob":
             return f"{path}: not a file"
         if entry[0] == SYMLINK_MODE:

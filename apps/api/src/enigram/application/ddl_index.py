@@ -7,7 +7,12 @@ The files of one migrations folder are one sequence, applied in path order (01_i
 migrations folder also holds a .sql file (db/clickhouse/schema.sql beside db/clickhouse/
 migrations), that file is the schema and the migrations, which upgrade old installs from a base
 the repository no longer has, are skipped. A statement sqlglot cannot parse, or one that alters
-a table the sequence never created, is counted, never fatal."""
+a table the sequence never created, is counted, never fatal.
+
+The workspace's uploaded schema files (plans/workspace-ddl.md, W1) join as
+`workspace-schema/<name>.sql`, in name order, at the end of the last repository sequence of their
+dialect, so their CREATE TABLE replaces a table of that name and their ALTER TABLE extends one;
+without such a sequence they are one of their own."""
 
 import hashlib
 import logging
@@ -32,6 +37,7 @@ logging.getLogger("sqlglot").setLevel(logging.ERROR)
 RENAME_TABLE = re.compile(r"^TABLE\s+(.+)$", re.IGNORECASE | re.DOTALL)
 SKIPPED_DIRS = {"node_modules", ".git", "test", "tests", "__tests__", "fixtures", "e2e"}
 DIALECTS = ("clickhouse", "mysql", "sqlite", "tsql", "bigquery", "snowflake")
+UPLOADED_DIR = "workspace-schema"
 
 
 @dataclass
@@ -317,18 +323,29 @@ def to_graph(tables: dict[str, _Table]) -> tuple[list[CodeSymbol], list[CodeEdge
     return symbols, edges
 
 
-def index_ddl(root: Path) -> tuple[list[CodeSymbol], list[CodeEdge], dict[str, Any]]:
-    """Every sequence of the repository applied in order; the symbols, the edges and a report."""
+def index_ddl(
+    root: Path, uploaded: dict[str, Path] | None = None
+) -> tuple[list[CodeSymbol], list[CodeEdge], dict[str, Any]]:
+    """Every sequence of the repository applied in order, with the `uploaded` schema files
+    (file name → local copy) merged in; the symbols, the edges and a report."""
     symbols: list[CodeSymbol] = []
     edges: list[CodeEdge] = []
     kept, skipped = sequences(root)
+    paths = {f"{UPLOADED_DIR}/{name}": path for name, path in sorted((uploaded or {}).items())}
+    for rel in paths:
+        same = [files for files in kept if dialect_of(files[0]) == dialect_of(rel)]
+        if same:
+            same[-1].append(rel)
+        else:
+            kept.append([rel])
     report: dict[str, Any] = {"files": 0, "statements": 0, "unparsed": 0, "unresolved": 0}
     report["skipped_migrations"] = skipped
+    report["uploaded"] = len(paths)
     for files in kept:
         tables: dict[str, _Table] = {}
         for rel in files:
             dialect = dialect_of(rel)
-            text = (root / rel).read_text(errors="replace")
+            text = (paths.get(rel) or root / rel).read_text(errors="replace")
             report["files"] += 1
             for st in statements(text, rel, dialect):
                 report["statements"] += 1

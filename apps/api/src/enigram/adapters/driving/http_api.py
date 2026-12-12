@@ -96,6 +96,7 @@ from enigram.application.setup import setup_status
 from enigram.application.targets import find_targets
 from enigram.application.verification import verification_view
 from enigram.application.webhooks import parse_push, verify_webhook
+from enigram.application.workspace_schema import schema_names, valid_schema_name
 from enigram.bootstrap import build_deps
 from enigram.config import Config
 from enigram.domain.access import OPEN, Caller, at_least
@@ -846,6 +847,65 @@ def create_app(
         job = await store.enqueue("delete_document", {"book": book, "api_key": _key_name(request)})
         log.info("[api] queued job %d: delete %s", job.id, book)
         return {"book": book, "status": "deleting", "job": asdict(job)}
+
+    async def _reindex_for_schema(ws: Workspace, request: Request) -> list[dict[str, Any]]:
+        """Queue an index of every repository of the workspace, so the changed schema files
+        reach all of them (plans/workspace-ddl.md, W2). A repository with a queued job is left
+        to it (a running one may have read the files already), and nothing is queued once the
+        daily budget is used up."""
+        if await daily_exhausted(ws.store, ws.cfg):
+            log.warning("[api] schema changed, daily budget used up: no repository re-index")
+            return []
+        queued = {
+            j.payload.get("url") for j in await ws.store.active_jobs() if j.status == "queued"
+        }
+        jobs = []
+        for repo in await ws.code_graph.list_repos():
+            if repo["url"] in queued:
+                continue
+            payload = {"url": repo["url"], "trigger": "schema", "api_key": _key_name(request)}
+            if repo["ref"]:
+                payload["ref"] = repo["ref"]
+            job = await ws.store.enqueue("index_repo", payload)
+            log.info("[api] queued job %d: repository %s (schema)", job.id, repo["url"])
+            jobs.append(jsonable_encoder(asdict(job)))
+        return jobs
+
+    @app.post("/schema", status_code=201)
+    async def upload_schema(
+        ws: Maintainer, request: Request, file: Annotated[UploadFile, File()]
+    ) -> dict[str, Any]:
+        """A workspace schema file (plans/workspace-ddl.md): every repository is indexed again
+        to read it with its own SQL files. The same name replaces the file; the same content
+        changes nothing."""
+        name = Path(file.filename or "").name
+        if not valid_schema_name(name):
+            raise HTTPException(400, f"Expected a .sql file with a plain name, got {name!r}")
+        with tempfile.TemporaryDirectory(prefix="enigram-schema-") as tmpdir:
+            tmp = Path(tmpdir) / name
+            sha = await _save_upload(file, tmp)
+            stored = Path(tmpdir) / f"stored-{name}"
+            try:
+                await ws.blobs.get_to(name, stored)
+                if _sha256_file(stored) == sha:
+                    return {"name": name, "sha256": sha, "jobs": []}
+            except NotFound:
+                pass
+            await ws.blobs.put(name, tmp)
+        log.info("[api] schema file %s uploaded by %s", name, _actor(request))
+        return {"name": name, "sha256": sha, "jobs": await _reindex_for_schema(ws, request)}
+
+    @app.get("/schema")
+    async def list_schema(ws: Viewer) -> dict[str, list[str]]:
+        return {"files": schema_names(await ws.blobs.names())}
+
+    @app.delete("/schema/{name}")
+    async def delete_schema(ws: Maintainer, request: Request, name: str) -> dict[str, Any]:
+        if not valid_schema_name(name) or name not in await ws.blobs.names():
+            raise HTTPException(404, f"No schema file {name!r}")
+        await ws.blobs.delete(name)
+        log.info("[api] schema file %s deleted by %s", name, _actor(request))
+        return {"name": name, "jobs": await _reindex_for_schema(ws, request)}
 
     async def _refuse_when_exhausted(ws: Workspace) -> None:
         if message := await daily_exhausted(ws.store, ws.cfg):
