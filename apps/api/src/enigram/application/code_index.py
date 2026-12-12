@@ -23,6 +23,7 @@ from enigram.application.ports import (
     Deps,
     ParsedGraph,
 )
+from enigram.application.prisma_tables import prisma_edges
 from enigram.application.sql_tables import table_edges
 from enigram.application.staleness import check_repo
 from enigram.config import Config
@@ -208,11 +209,15 @@ async def index_code(
     tables, references, ddl = await asyncio.to_thread(index_ddl, root)
     # And which of those tables the code's SQL strings read and write (application/sql_tables.py).
     uses, sql = await asyncio.to_thread(table_edges, parsed.sql, tables)
+    # And the Prisma client calls (prisma.client.user.findMany), through schema.prisma.
+    orm, prisma = await asyncio.to_thread(prisma_edges, root, parsed.edges, tables)
+    seen = {(e.src, e.dst, e.kind) for e in uses}
+    uses += [e for e in orm if (e.src, e.dst, e.kind) not in seen]
     parsed = ParsedGraph(
         [*parsed.symbols, *tables],
         [*parsed.edges, *references, *uses],
         parsed.entrypoints,
-        {**parsed.report, "ddl": ddl, "sql": sql},
+        {**parsed.report, "ddl": ddl, "sql": sql, "prisma": prisma},
     )
     parsed, redacted = redact_graph(parsed)
     previous = await graph_repo.get_repo(url, ref)
@@ -251,6 +256,7 @@ async def index_code(
         "entrypoints": len(parsed.entrypoints),
         "ddl": report.get("ddl"),
         "sql": report.get("sql"),
+        "prisma": report.get("prisma"),
         "adapters": report.get("adapters"),
         "unmatched_frameworks": report.get("unmatched_frameworks"),
         "fallback": report.get("fallback"),
