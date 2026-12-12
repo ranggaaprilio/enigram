@@ -66,6 +66,7 @@ function routes(extra: Parameters<typeof mockFetch>[0] = {}) {
     'GET /api/documents': { body: [] },
     'GET /api/jobs': { body: [] },
     'GET /api/stats/repos': { body: [] },
+    'GET /api/schema': { body: { files: [] } },
     ...extra,
   })
 }
@@ -470,5 +471,51 @@ describe('Pipeline by role', () => {
 
     expect(within(drawer).getByLabelText('Branch or tag')).toBeInTheDocument()
     expect(within(drawer).queryByLabelText('Access token')).toBeNull()
+  })
+
+  it('lists the schema files, uploads one and follows the repositories it queues', async () => {
+    const user = userEvent.setup()
+    const fetch = routes({
+      'GET /api/schema': { body: { files: ['shared.sql'] } },
+      'POST /api/schema': { status: 201, body: { name: 'db.sql', sha256: 'x', jobs: [repoJob()] } },
+    })
+    page()
+
+    const list = await screen.findByRole('list', { name: 'Schema files' })
+    expect(within(list).getByText('shared.sql')).toBeInTheDocument()
+    await user.upload(
+      screen.getByText('Upload .sql').querySelector('input') as HTMLInputElement,
+      new File(['CREATE TABLE t (id INT);'], 'db.sql'),
+    )
+
+    expect(fetch).toHaveBeenCalledWith('/api/schema', expect.objectContaining({ method: 'POST' }))
+    expect(await screen.findByText('1 in progress')).toBeInTheDocument()
+  })
+
+  it('asks before deleting a schema file', async () => {
+    const user = userEvent.setup()
+    const fetch = routes({
+      'GET /api/schema': { body: { files: ['shared.sql'] } },
+      'DELETE /api/schema/shared.sql': { body: { name: 'shared.sql', jobs: [] } },
+    })
+    page()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete shared.sql' }))
+    expect(screen.getByText('Delete and index every repository again?')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/schema/shared.sql',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('shows the schema files read-only to a viewer', async () => {
+    routes({ 'GET /api/schema': { body: { files: ['shared.sql'] } } })
+    page(asRole('viewer', <Pipeline />))
+
+    expect(await screen.findByText('shared.sql')).toBeInTheDocument()
+    expect(screen.queryByText('Upload .sql')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete shared.sql' })).toBeNull()
   })
 })

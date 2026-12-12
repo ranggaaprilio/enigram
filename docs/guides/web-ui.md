@@ -101,6 +101,10 @@ narrow it.
 - A row opens its details: for a repository its commit, remote, last run, its documents,
   *Re-index now* and *Open full details* (`/pipeline/repos/<id>`); for a file its pages, chunks
   and *Delete*.
+- **Database schema**, below the list: the workspace's schema `.sql` files, which every
+  repository's code index reads (see [SQL tables](repositories.md#sql-tables-and-pii-marks)).
+  Maintainers upload (*Upload .sql*) and delete them; either queues an index of every
+  repository, shown in the list above, and a delete asks first.
 
 See [Index a Git repository](repositories.md).
 

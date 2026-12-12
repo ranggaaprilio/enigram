@@ -89,6 +89,13 @@ tetap disimpan tapi tidak ada job. `DELETE /schema/{name}` kini menjawab 200 den
   `read_file` menjawab "uploaded schema file; use find_symbol". Usulan: (b) dulu.
 - Docs: `docs/guides/repositories.md` (bagian SQL tables) dan referensi HTTP API.
 
+**Hasil W3 (2026-12-12):** bagian "Database schema" di bawah daftar sumber di halaman Pipeline
+(komponen `SchemaFiles`): daftar file, *Upload .sql* dan hapus untuk maintainer, hapus dengan
+konfirmasi karena mengindex ulang semua repo, dan job yang diantrekan langsung tampil di daftar
+repo. Viewer hanya melihat daftar. `read_file` pada `workspace-schema/...` yang tidak ada di Git
+menjawab "an uploaded schema file, not in the repository; use find_symbol". Tampilan belum dicek
+di browser; tes komponen (vitest) lulus.
+
 ## Keputusan owner (diputuskan 2026-12-12)
 
 1. **Nama tabel sama di file upload dan di repo.** Diputuskan: digabung. keduanya dibaca, dan tabel dengan

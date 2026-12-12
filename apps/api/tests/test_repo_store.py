@@ -103,6 +103,9 @@ def test_read_file_redacts_and_refuses(store, monkeypatch):
     assert tools.read_file("../etc/passwd") == "../etc/passwd: outside the repository"
     assert tools.read_file("src/missing.ts") == "src/missing.ts: not a file"
     assert tools.read_file("src") == "src: not a file"
+    assert tools.read_file("workspace-schema/db.sql") == (
+        "workspace-schema/db.sql: an uploaded schema file, not in the repository; use find_symbol"
+    )
     assert tools.read_file("link.ts") == "link.ts: not readable (symbolic link)"
     assert tools.read_file(3) == "path must be a string"
     monkeypatch.setattr(repo_store, "FILE_MAX_BYTES", 5)

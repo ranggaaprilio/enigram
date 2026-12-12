@@ -21,6 +21,7 @@ import ErrorAlert from '@/components/ErrorAlert'
 import PageHeader from '@/components/PageHeader'
 import AddSourceSheet, { type Upload } from '@/components/pipeline/AddSourceSheet'
 import SourceDetailSheet from '@/components/pipeline/SourceDetailSheet'
+import SchemaFiles from '@/components/pipeline/SchemaFiles'
 import SourceRow from '@/components/pipeline/SourceRow'
 import {
   ACTIVE_DOC,
@@ -320,6 +321,14 @@ export default function Pipeline() {
           </>
         )
       )}
+
+      <SchemaFiles
+        canEdit={canEdit}
+        onJobs={(queued) => {
+          for (const j of queued)
+            if (typeof j.payload.url === 'string') repoQueued(j, j.payload.url)
+        }}
+      />
 
       {canEdit && (
         <AddSourceSheet
