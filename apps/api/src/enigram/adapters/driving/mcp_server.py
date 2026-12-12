@@ -37,6 +37,7 @@ from enigram.application.ports import (
     MemoryRepository,
 )
 from enigram.application.querying import answer_question
+from enigram.application.readiness import readiness
 from enigram.application.routing import answer_routed, resolve_scope, scope_mode
 from enigram.application.verification import verification_counts, verification_view
 from enigram.bootstrap import build_deps
@@ -222,6 +223,34 @@ class Conflicts:
     runs: list[ConflictRun]  # empty: detection never ran
 
 
+@dataclass
+class RepoReadiness:
+    repo: str  # URL
+    ref: str | None
+    indexed_sha: str
+    indexed_at: str | None
+    flows: int | None  # flow summaries; none: questions about what a flow does are weaker
+    embeddings: int | None  # embedded texts; none: code search is full text only
+    remote: str  # current | behind | unreachable | unchecked
+
+
+@dataclass
+class Readiness:
+    ready: bool  # false: every answer will be empty until the blockers are fixed
+    blockers: list[str]
+    warnings: list[str]  # answers may be weaker or missing for these
+    repos: list[RepoReadiness]
+    documents: dict[str, int]  # documents by status: indexed, failed, queued, running, ...
+    decision_layer: bool
+
+
+INSTRUCTIONS = (
+    "Call check_readiness before your first question in a workspace, and again when an answer "
+    "comes back empty or not found: an empty answer is more often a workspace that is not set "
+    "up (nothing indexed, no summaries) than a question the sources cannot answer."
+)
+
+
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
@@ -289,7 +318,7 @@ def create_server(
             finally:
                 await store.close()
 
-    mcp = MCPServer("enigram", lifespan=lifespan or open_index)
+    mcp = MCPServer("enigram", instructions=INSTRUCTIONS, lifespan=lifespan or open_index)
 
     async def _open(ctx: Context[AppContext], workspace: str | None, minimum: str) -> AppContext:
         """The adapters of the workspace a tool call uses (its argument, else the connection's,
@@ -832,5 +861,25 @@ def create_server(
             finally:
                 if app.store and meter.total:
                     await app.store.add_tokens("query", key, meter.total)
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def check_readiness(
+        ctx: Context[AppContext],
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> Readiness:
+        """Whether this workspace can answer yet, without calling a model: the indexed
+        repositories (commit, flow summaries, code embeddings, whether the remote is ahead), the
+        documents by status and whether the decision layer is on. `blockers` mean every answer
+        will be empty: tell the user instead of concluding that the code or documents lack
+        something. `warnings` mean some answers may be weaker or missing."""
+        app = await _open(ctx, workspace, "viewer")
+        repos = await app.code_graph.list_repos() if app.code_graph else None
+        state = app.index_state or await (app.deps or deps).new_index_state(app.store)
+        docs = await documents_overview(state, app.store)
+        result = readiness(repos, docs, decision_layer=app.decider is not None)
+        return Readiness(**{**result, "repos": [RepoReadiness(**r) for r in result["repos"]]})
 
     return mcp
