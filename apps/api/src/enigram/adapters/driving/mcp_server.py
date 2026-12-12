@@ -833,7 +833,8 @@ def create_server(
         Fix the change or tell the user about every violation. `skipped` lists the parts of the
         diff that were not checked (no indexed symbol there, or the lines differ from the indexed
         commit), so an empty result is only a pass for the symbols in `symbols`. Notes on
-        callers of a changed symbol are not checked."""
+        callers of a changed symbol are not checked. `pii` lists the touched SQL columns whose
+        names mark them as personal data (email, password, ...): mention them to the user."""
         app = await _open(ctx, workspace, "viewer")
         notes = notes_of(app)
         indexed = await _repos(app, repo)

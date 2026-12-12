@@ -78,6 +78,7 @@ def test_migrations_apply_in_order(tmp_path):
         "skipped_migrations": [],
         "tables": 2,
         "columns": 5,
+        "pii_columns": 0,
     }
     # The foreign key was written before the rename: it names "team", now gone.
     [edge] = edges
@@ -181,3 +182,27 @@ def test_code_citations_accept_sql_files():
         8,
         12,
     )
+
+
+def test_a_column_sits_on_its_own_line_and_carries_its_pii_mark(tmp_path):
+    _write(
+        tmp_path,
+        {
+            "schema.sql": 'CREATE TABLE "user" (\n'
+            '    "user_id" UUID NOT NULL,\n'
+            '    "email" VARCHAR(255),\n'
+            '    "theme" TEXT\n'
+            ");\n"
+        },
+    )
+
+    symbols, _, report = index_ddl(tmp_path)
+
+    by = _by_name(symbols)
+    email = by["user.email"]
+    assert (email.line_start, email.line_end, email.body) == (3, 3, '    "email" VARCHAR(255),')
+    assert email.decorators == email.decorators_text == ("pii:email_address",)
+    assert by["user.user_id"].decorators == ("pii:identifier",)
+    assert by["user.theme"].decorators == ()
+    assert by["user"].body == 'CREATE TABLE "user" (\n' + by["user"].body.split("\n", 1)[1]
+    assert report["pii_columns"] == 2

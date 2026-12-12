@@ -174,6 +174,9 @@ the decision layer reads every `verified` note on that symbol against the new co
   or the lines differ from the indexed commit (re-index, or diff against the indexed commit).
 - `symbols`, `checked`, `not_checked`: the symbols that were mapped, the notes read, and the
   notes over the limit of 20 per call.
+- `pii`: the touched SQL columns whose names mark them as personal data (`email`, `password`,
+  `customer_id` on a `customers` table, ...), with the category. A warning only: the rules read
+  the column and table names, never values, and miss columns with vague names.
 
 Nothing is stored. It needs the decision layer and spends query tokens (one decision per note).
 

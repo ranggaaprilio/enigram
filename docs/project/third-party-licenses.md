@@ -56,3 +56,14 @@ installed in the Linux image.
   apply to what you send them (see the README, "Where your data goes").
 
 All runtime dependencies are compatible with distributing Enigram under AGPL-3.0-only.
+
+## Copied code
+
+- `apps/api/src/enigram/domain/pii/rules.py` and `models.py` are copied from
+  [NVIDIA/auto-ontology](https://github.com/NVIDIA/auto-ontology)
+  (`auto_ontology/pii_detection/`), Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES,
+  Apache-2.0. The only change is the import path; each file keeps its SPDX header and says so. The
+  license text is next to them (`domain/pii/LICENSE`). The project has no NOTICE file. The cases
+  in `apps/api/tests/test_pii.py` come from its `test_detector.py`. Apache-2.0 code may be
+  combined into an AGPL-3.0 work; the copied files stay under Apache-2.0.
+- `sqlglot` (MIT), added 2026-12-12 for the DDL index, is a dependency, not copied code.

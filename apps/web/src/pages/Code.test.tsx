@@ -241,6 +241,18 @@ describe('Code', () => {
     expect(screen.queryByText('bootstrap')).toBeNull()
   })
 
+  it('marks a SQL column whose name the PII rules flag', async () => {
+    const column: SymbolView = {
+      ...view,
+      symbol: { ...view.symbol, kind: 'column', decorators: ['pii:email_address'] },
+    }
+    mockFetch({ ...BASE, [`GET ${SYMBOL_URL}`]: { body: column } })
+
+    renderAt(AT_SYMBOL)
+
+    expect(await screen.findByText('PII · email address')).toBeInTheDocument()
+  })
+
   it('scrolls the feature list, not the page, to the open feature', async () => {
     mockFetch({ ...BASE, [`GET ${SYMBOL_URL}`]: { body: view } })
     // jsdom has no layout: the open feature sits 900px down a list whose box ends at 300px.
