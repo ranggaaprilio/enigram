@@ -14,6 +14,7 @@ from typing import Any
 from enigram.application.code_changes import affected_files, diff_files, symbol_changes
 from enigram.application.code_embeddings import embed_repo
 from enigram.application.code_summary import build_summaries
+from enigram.application.ddl_index import index_ddl
 from enigram.application.ports import (
     AnnotationRepository,
     CodeGraphRepository,
@@ -189,6 +190,14 @@ async def index_code(
     files, loc = repo_limits(root, cfg.code_max_files, cfg.code_max_loc)
     log.info("[code] %s: %d source files, %d lines", url, files, loc)
     parsed = await asyncio.to_thread(deps.code_parser().parse, root)
+    # The tables and columns of the repository's SQL files join the graph before redaction.
+    tables, references, ddl = await asyncio.to_thread(index_ddl, root)
+    parsed = ParsedGraph(
+        [*parsed.symbols, *tables],
+        [*parsed.edges, *references],
+        parsed.entrypoints,
+        {**parsed.report, "ddl": ddl},
+    )
     parsed, redacted = redact_graph(parsed)
     previous = await graph_repo.get_repo(url, ref)
     old_hashes = await graph_repo.symbol_hashes(previous["id"]) if previous else {}
@@ -222,6 +231,7 @@ async def index_code(
         "calls_resolved_share": report.get("calls_resolved_share"),
         "calls_in_repo_share": report.get("calls_in_repo_share"),
         "entrypoints": len(parsed.entrypoints),
+        "ddl": report.get("ddl"),
         "adapters": report.get("adapters"),
         "unmatched_frameworks": report.get("unmatched_frameworks"),
         "fallback": report.get("fallback"),

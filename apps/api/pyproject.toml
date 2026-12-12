@@ -29,6 +29,9 @@ dependencies = [
     "python-multipart>=0.0.32",
     "pyyaml>=6",
     "ragas==0.4.3",
+    # The DDL of indexed repositories (application/ddl_index.py). Pinned: the AST shapes it reads
+    # change between minor versions.
+    "sqlglot==30.40.0",
     "tiktoken>=0.14",
     # Not imported directly: listed so [tool.uv.sources] can pick their index (uv only applies
     # sources to direct dependencies).
