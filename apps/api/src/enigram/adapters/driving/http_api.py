@@ -96,6 +96,7 @@ from enigram.application.setup import setup_status
 from enigram.application.targets import find_targets
 from enigram.application.verification import verification_view
 from enigram.application.webhooks import parse_push, verify_webhook
+from enigram.application.workspace_schema import schema_names, valid_schema_name
 from enigram.bootstrap import build_deps
 from enigram.config import Config
 from enigram.domain.access import OPEN, Caller, at_least
@@ -846,6 +847,33 @@ def create_app(
         job = await store.enqueue("delete_document", {"book": book, "api_key": _key_name(request)})
         log.info("[api] queued job %d: delete %s", job.id, book)
         return {"book": book, "status": "deleting", "job": asdict(job)}
+
+    @app.post("/schema", status_code=201)
+    async def upload_schema(
+        ws: Maintainer, request: Request, file: Annotated[UploadFile, File()]
+    ) -> dict[str, Any]:
+        """A workspace schema file (plans/workspace-ddl.md): every repository's next code index
+        reads it with the repository's own SQL files. The same name replaces the file."""
+        name = Path(file.filename or "").name
+        if not valid_schema_name(name):
+            raise HTTPException(400, f"Expected a .sql file with a plain name, got {name!r}")
+        with tempfile.TemporaryDirectory(prefix="enigram-schema-") as tmpdir:
+            tmp = Path(tmpdir) / name
+            sha = await _save_upload(file, tmp)
+            await ws.blobs.put(name, tmp)
+        log.info("[api] schema file %s uploaded by %s", name, _actor(request))
+        return {"name": name, "sha256": sha}
+
+    @app.get("/schema")
+    async def list_schema(ws: Viewer) -> dict[str, list[str]]:
+        return {"files": schema_names(await ws.blobs.names())}
+
+    @app.delete("/schema/{name}", status_code=204)
+    async def delete_schema(ws: Maintainer, request: Request, name: str) -> None:
+        if not valid_schema_name(name) or name not in await ws.blobs.names():
+            raise HTTPException(404, f"No schema file {name!r}")
+        await ws.blobs.delete(name)
+        log.info("[api] schema file %s deleted by %s", name, _actor(request))
 
     async def _refuse_when_exhausted(ws: Workspace) -> None:
         if message := await daily_exhausted(ws.store, ws.cfg):

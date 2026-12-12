@@ -194,19 +194,21 @@ async def index_code(
     limit: int | None = None,
     notes: AnnotationRepository | None = None,
     decider: DecisionProvider | None = None,
+    schema: dict[str, Path] | None = None,
 ) -> dict[str, Any]:
-    """Parse, store and summarise one checked-out repository; `limit` summarises only the first
-    N entry points (a quick trial). Against the previous index: the file diff, the files that
-    import a changed one, the symbol changes, and (with `notes`) the staleness pass (with
-    `decider`, also the conflict check of the flagged notes), which runs before the summaries
-    because those spend tokens and may fail."""
+    """Parse, store and summarise one checked-out repository (`schema`: the workspace's
+    uploaded schema files, name → local copy, read with the repository's SQL files); `limit`
+    summarises only the first N entry points (a quick trial). Against the previous index: the
+    file diff, the files that import a changed one, the symbol changes, and (with `notes`) the
+    staleness pass (with `decider`, also the conflict check of the flagged notes), which runs
+    before the summaries because those spend tokens and may fail."""
     start = time.perf_counter()
     # Before the sidecar: a huge repository fails fast.
     files, loc = repo_limits(root, cfg.code_max_files, cfg.code_max_loc)
     log.info("[code] %s: %d source files, %d lines", url, files, loc)
     parsed = await asyncio.to_thread(deps.code_parser().parse, root)
     # The tables and columns of the repository's SQL files join the graph before redaction.
-    tables, references, ddl = await asyncio.to_thread(index_ddl, root)
+    tables, references, ddl = await asyncio.to_thread(index_ddl, root, schema)
     # And which of those tables the code's SQL strings read and write (application/sql_tables.py).
     uses, sql = await asyncio.to_thread(table_edges, parsed.sql, tables)
     # And the Prisma client calls (prisma.client.user.findMany), through schema.prisma.

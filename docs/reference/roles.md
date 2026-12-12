@@ -59,6 +59,8 @@ A new member gets `viewer`. Setting up keys and sign-in: [Access control](../sel
 |---|---|
 | `GET /documents`, `GET /jobs/{id}` | `viewer` |
 | `POST /documents`, `DELETE /documents/{book}` | `maintainer` |
+| `GET /schema` | `viewer` |
+| `POST /schema`, `DELETE /schema/{name}` | `maintainer` |
 | `GET /stats`, `GET /stats/repos`, `GET /stats/repos/{id}` | `viewer` (`tokens.by_key` only for `admin`) |
 | `GET /stats/workspaces` | `owner` |
 

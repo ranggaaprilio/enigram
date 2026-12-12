@@ -105,6 +105,36 @@ def _upload(client, name, data=PDF):
     return client.post("/documents", files={"file": (name, data, "application/octet-stream")})
 
 
+def test_schema_upload_list_replace_and_delete(env, pg_cfg):
+    client, store, _, _ = env
+    sql = b"CREATE TABLE report (id INT);"
+
+    created = client.post("/schema", files={"file": ("db.sql", sql, "application/sql")})
+
+    assert created.status_code == 201
+    assert created.json() == {"name": "db.sql", "sha256": hashlib.sha256(sql).hexdigest()}
+    assert (books_dir(pg_cfg) / "db.sql").read_bytes() == sql
+    _upload(client, "Paper One.pdf")  # a document beside it is not a schema file
+    replaced = client.post("/schema", files={"file": ("db.sql", b"-- v2", "application/sql")})
+    assert replaced.status_code == 201
+    assert client.get("/schema").json() == {"files": ["db.sql"]}
+    assert [j.payload.get("book") for j in store.jobs] == ["Paper-One"]  # no job for schema
+    assert client.delete("/schema/db.sql").status_code == 204
+    assert client.get("/schema").json() == {"files": []}
+    assert client.delete("/schema/db.sql").status_code == 404
+    assert client.delete("/schema/Paper%20One.pdf").status_code == 404
+
+
+@pytest.mark.parametrize("name", ["notes.txt", ".hidden.sql", "a b.sql", "x.sql.md"])
+def test_schema_upload_rejects_other_names(env, pg_cfg, name):
+    client, _, _, _ = env
+
+    response = client.post("/schema", files={"file": (name, b"x", "application/sql")})
+
+    assert response.status_code == 400
+    assert client.get("/schema").json() == {"files": []}
+
+
 def test_lifespan_builds_rag_without_query_cache_and_cleans_up(pg_cfg, monkeypatch):
     store, rag, build_kw = FakeJobStore(), FakeRag(), {}
 
@@ -923,6 +953,17 @@ def test_a_contributor_proposes_and_a_maintainer_verifies(notes_env):
     )
     assert client.patch(path, json={}, headers=_bearer(WEB_KEY)).status_code == 422
     assert client.get("/annotations/99", headers=_bearer(WEB_KEY)).status_code == 404
+
+
+def test_schema_upload_needs_a_maintainer(notes_env):
+    client, store, _, _, _ = notes_env
+    _grant(store, "web", "contributor")
+    upload = {"file": ("db.sql", b"CREATE TABLE t (id INT);", "application/sql")}
+
+    refused = client.post("/schema", files=upload, headers=_bearer(WEB_KEY))
+
+    assert refused.status_code == 403 and "maintainer" in refused.json()["detail"]
+    assert client.get("/schema", headers=_bearer(WEB_KEY)).json() == {"files": []}
 
 
 def test_delete_annotation_by_author_or_maintainer(notes_env):

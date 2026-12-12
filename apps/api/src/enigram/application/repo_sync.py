@@ -28,6 +28,7 @@ from enigram.application.ports import (
 )
 from enigram.application.repo_auth import auth_env, scrub
 from enigram.application.staleness import WORKER_ACTOR, expire_verify_by
+from enigram.application.workspace_schema import fetch_schema
 from enigram.config import Config
 from enigram.domain.chunk import MARKDOWN_SUFFIXES, book_name
 from enigram.domain.errors import EnigramError
@@ -276,8 +277,19 @@ async def index_repo(
             if graph is None:
                 language = "TypeScript" if ts else "JavaScript"
                 raise EnigramError(f"Indexing a {language} repository needs Postgres")
+            # The workspace's uploaded schema files join the repository's (plans/workspace-ddl.md).
+            schema = await fetch_schema(blobs, Path(tmp) / "schema")
             code = await index_code(
-                cfg, deps, graph, root, url, ref, limit=limit, notes=notes, decider=decider
+                cfg,
+                deps,
+                graph,
+                root,
+                url,
+                ref,
+                limit=limit,
+                notes=notes,
+                decider=decider,
+                schema=schema,
             )
             if notes:
                 code["expired"] = await expire_verify_by(notes)

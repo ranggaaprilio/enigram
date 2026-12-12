@@ -148,13 +148,15 @@ def fake_sync(cfg, deps, monkeypatch):
             self.deleted: list[str] = []
             self.opened = 0
             self.code: list[tuple] = []  # index_code calls: (graph, url, ref, limit, tsconfig seen)
+            self.schema: list[dict] = []  # index_code's schema files: name -> text
 
     fake = FakeSync()
 
     async def fake_index_code(
-        cfg, deps, graph, root, url, ref, *, limit=None, notes=None, decider=None
+        cfg, deps, graph, root, url, ref, *, limit=None, notes=None, decider=None, schema=None
     ):
         fake.code.append((graph, url, ref, limit, (root / "tsconfig.json").exists()))
+        fake.schema.append({n: p.read_text() for n, p in (schema or {}).items()})
         return {"symbols": 3, "summaries": {"flows": 1}, "commit_sha": "a" * 40}
 
     def fake_clone(url, ref, dest, token=None):
@@ -275,6 +277,20 @@ async def test_index_repo_typescript_only_indexes_code(cfg, deps, fake_sync):
     }
     assert (result["files"], result["indexed"], result["report"]) == (0, [], None)
     assert fake_sync.indexed == []  # no Markdown: run_index never runs
+
+
+async def test_index_repo_passes_the_workspace_schema_files_to_the_code_index(
+    cfg, deps, fake_sync, tmp_path
+):
+    fake_sync.tree = {"tsconfig.json": "{}"}
+    blobs = deps.new_blob_store()
+    for name, text in {"db.sql": "CREATE TABLE t (id INT);", "Paper.pdf": "%PDF"}.items():
+        (tmp_path / name).write_text(text)
+        await blobs.put(name, tmp_path / name)
+
+    await repos.index_repo(cfg, deps, URL, graph=object(), state=file_state(cfg))
+
+    assert fake_sync.schema == [{"db.sql": "CREATE TABLE t (id INT);"}]
 
 
 async def test_index_repo_indexes_markdown_and_code_from_one_clone(cfg, deps, fake_sync):
