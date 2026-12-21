@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from code_fakes import FakeAnnotations, FakeChat, FakeCodeGraph, fixture_graph
+from code_fakes import FakeAnnotations, FakeChat, FakeCodeGraph, FakeTerms, fixture_graph
 from test_golden import (  # noqa: F401
     INTRO,
     METHOD,
@@ -151,6 +151,13 @@ def _fake_graph_deps(deps, graph):
     deps.open_store, deps.new_code_graph = open_store, new_code_graph
     deps.new_annotations = new_annotations
     deps.notes = notes  # read by the tests
+    terms = FakeTerms()
+
+    async def new_terms(store):
+        return terms
+
+    deps.new_terms = new_terms
+    deps.terms = terms  # read by the tests
     return closed
 
 
@@ -417,6 +424,7 @@ async def test_chat_systems_answer_through_the_chat_path(cfg, deps, tmp_path, mo
     seen = []
 
     async def fake_answer_as(agent, question, history, on_tool, *, engine, repo_names, **kw):
+        assert kw["terms"] is deps.terms  # the agent route may search the glossary
         seen.append((agent.name, agent.route, history, await engine(), await repo_names()))
         return QueryResult(question, "Yes [1].", [], [], mode="enigram-agent")
 

@@ -356,6 +356,7 @@ async def _answer_chat(
     try:
         graph = await deps.new_code_graph(store)
         notes = await deps.new_annotations(store)
+        terms = await deps.new_terms(store)
         repo = await _pinned_repo(graph, golden.repo) if golden.repo else None
         chat, decider, embedder = deps.generator(), deps.decider(), deps.code_embedder()
         async with deps.open_engine() as engine:
@@ -385,6 +386,7 @@ async def _answer_chat(
                     embedder=embedder,
                     engine=get_engine,
                     repo_names=repo_names,
+                    terms=terms,
                 )
 
             return await answer_golden(answer, questions, system)

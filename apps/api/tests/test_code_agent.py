@@ -1103,3 +1103,71 @@ async def test_find_symbol_lists_who_reads_and_writes_a_table_and_what_code_touc
     assert f"reads table: report {sql}:5-9@{sha12} (SQL at line 6)" in code
     assert "reads table: audit_log (not in the repository's SQL files)" in code
     assert (1, "src/w.ts") in tools.graph_lines
+
+
+async def _glossary(graph):
+    from code_fakes import FakeTerms
+
+    from enigram.domain.term import TermLink
+
+    terms = FakeTerms()
+    fields = {"description": "Extra fields\nsent with an event.", "synonyms": ("event data",)}
+    links = (
+        TermLink("symbol", "src/app.controller.ts#AppController", 1, "human"),
+        TermLink("document", "events.md", None, "llm_pick"),
+    )
+    await terms.create({"name": "custom properties", "status": "verified", **fields}, "alice")
+    await terms.create(
+        {"name": "custom event", "status": "proposed", "links": links, "description": "x"}, "bot"
+    )
+    await terms.create({"name": "custom rejected", "status": "rejected"}, "bob")
+    return terms
+
+
+async def test_search_terms_lists_meaning_synonyms_and_links_verified_first(cfg, graph):
+    from code_fakes import FakeDocs
+
+    tools = _tools(cfg, graph, docs=FakeDocs(), terms=await _glossary(graph))
+
+    out = await tools.run("search_terms", {"query": "custom"})
+
+    first, second = out.split("\n")
+    assert first == (
+        "- custom properties (verified): Extra fields sent with an event. Also called: event data."
+    )
+    assert second.startswith("- custom event (proposed, an unchecked draft): x Lives in: ")
+    name = tools.names[1]
+    assert f"symbol src/app.controller.ts#AppController ({name}); document events.md." in second
+    assert "rejected" not in out
+    assert "no glossary term" in await tools.run("search_terms", {"query": "zebra"})
+    # Without a glossary the tool does not exist.
+    assert "unknown tool" in await _tools(cfg, graph, docs=FakeDocs()).run(
+        "search_terms", {"query": "custom"}
+    )
+
+
+async def test_the_agent_route_offers_search_terms_only_with_a_glossary(cfg, graph):
+    terms = await _glossary(graph)
+    script = [
+        tool_reply(("search_terms", _args(query="custom properties"))),
+        answer_reply("Refunds are allowed within 30 days [1]."),
+    ]
+
+    chat = ScriptedChat(list(script))
+    await answer_with_agent(cfg, chat, graph, "Who?", docs=_refund_docs(), terms=terms)
+    names = [t["function"]["name"] for t in chat.calls[0]["tools"]]
+    assert names[-3:] == ["search_documents", "search_notes", "search_terms"]
+    assert "search_terms" in chat.calls[0]["messages"][0]["content"]
+    assert chat.calls[1]["messages"][-1]["content"].startswith("- custom properties (verified)")
+
+    # The code route never gets it, even when a glossary is passed.
+    chat = ScriptedChat([answer_reply("No.")])
+    await answer_with_agent(cfg, chat, graph, "Who?", terms=terms)
+    assert "search_terms" not in [t["function"]["name"] for t in chat.calls[0]["tools"]]
+    assert "search_terms" not in chat.calls[0]["messages"][0]["content"]
+
+    # Without a glossary the agent route is as before.
+    chat = ScriptedChat([answer_reply("No.")])
+    await answer_with_agent(cfg, chat, graph, "Who?", docs=_refund_docs())
+    assert "search_terms" not in [t["function"]["name"] for t in chat.calls[0]["tools"]]
+    assert "search_terms" not in chat.calls[0]["messages"][0]["content"]
