@@ -43,6 +43,7 @@ from enigram.application.ports import (
     CodeGraphRepository,
     DecisionProvider,
     KnowledgeEngine,
+    TermRepository,
 )
 from enigram.application.pydantic_loop import run_agent_loop
 from enigram.application.repo_auth import token_for
@@ -101,6 +102,8 @@ DOC_CHUNK_CHARS = 1200
 DOC_MAX_RELATIONS = 8
 DOC_RELATION_CHARS = 200
 NOTES_MAX_HITS = 8
+TERMS_MAX_HITS = 8
+TERM_DESCRIPTION_CHARS = 300
 WIRING_KINDS = ("guarded_by", "intercepted_by", "module_imports", "provides", "provides_config")
 TABLE_KINDS = ("writes_table", "reads_table")  # from the code's SQL strings (sql_tables.py)
 MAX_TABLE_USERS = 20  # per kind, in find_symbol of a table
@@ -192,9 +195,24 @@ DOC_TOOLS = [
         ["query"],
     ),
 ]
+# The agent route's glossary (plans/ontology-features.md, feature 3), offered when the workspace's
+# terms are passed: a lead to the words the code and documents use, never a citation.
+TERMS_TOOL = _tool(
+    "search_terms",
+    "The team glossary: business terms whose name, synonym or description contains the words, "
+    "with their meaning and the code symbols and documents they live in.",
+    {"query": "string"},
+    ["query"],
+)
+GLOSSARY_RULE = (
+    "When the question's words may not be the ones the code or documents use, search_terms "
+    "gives a business term's meaning, synonyms and the symbols and documents it lives in. A term "
+    "is a lead for what to search or read, not a source: never cite it. A proposed term is an "
+    "unchecked draft."
+)
 
 
-def agent_prompt(repo_lines: list[str], focus: str | None = None) -> str:
+def agent_prompt(repo_lines: list[str], focus: str | None = None, glossary: bool = False) -> str:
     """The system message of the agent route: documents, team notes and (when a repository is
     indexed) the code, in one loop that may search again until the sources answer."""
     sources = "the indexed documents (search_documents), the team notes (search_notes)"
@@ -227,6 +245,8 @@ def agent_prompt(repo_lines: list[str], focus: str | None = None) -> str:
         "Team notes rank above documents and summaries. If a note or a document contradicts the "
         "code, state both. " + NOTE_WEIGHT_RULE
     )
+    if glossary:
+        prompt += "\n" + GLOSSARY_RULE
     return f"{prompt}\n{focus}" if focus else prompt
 
 
@@ -285,10 +305,12 @@ class CodeAgentTools:
         notes: AnnotationRepository | None = None,
         embedder: CodeEmbedder | None = None,
         docs: KnowledgeEngine | None = None,
+        terms: TermRepository | None = None,
     ) -> None:
         self.cfg, self.graph, self.repos, self.open_git = cfg, graph_repo, repos, open_git
         self.notes = notes
         self.docs = docs
+        self.terms = terms  # the glossary; None = no search_terms tool
         # A document chunk's [n], fixed for the question: chunk id -> n, and n -> its citation.
         self.doc_refs: dict[str, int] = {}
         self.doc_citations: dict[int, str] = {}
@@ -762,6 +784,28 @@ class CodeAgentTools:
             f"- {note_line(n, full=True)} (on {n.target_kind} {n.target_ref})" for n in found
         )
 
+    async def search_terms(self, terms: TermRepository, query: str) -> str:
+        found = await terms.list(q=str(query).strip(), limit=TERMS_MAX_HITS)
+        if not found:
+            return "no glossary term matches; try other words"
+        lines = []
+        for t in found:
+            status = "verified" if t.status == "verified" else "proposed, an unchecked draft"
+            meaning = clip(_one_line(t.description), TERM_DESCRIPTION_CHARS)
+            line = f"- {t.name} ({status}): {meaning}"
+            if t.synonyms:
+                line += f" Also called: {', '.join(t.synonyms)}."
+            where = [
+                f"symbol {link.ref} ({self.names.get(link.repo_id, 'repo not indexed')})"
+                if link.kind == "symbol"
+                else f"document {link.ref}"
+                for link in t.links
+            ]
+            if where:
+                line += f" Lives in: {'; '.join(where)}."
+            lines.append(line)
+        return "\n".join(lines)
+
     # -- dispatch -----------------------------------------------------------------------------
 
     async def run(self, name: str, args: dict[str, Any]) -> str:
@@ -780,6 +824,8 @@ class CodeAgentTools:
                 out = await self.search_documents(self.docs, args["query"])
             elif name == "search_notes" and self.docs is not None:
                 out = await self.search_notes(args["query"], args.get("note_type"))
+            elif name == "search_terms" and self.terms is not None:
+                out = await self.search_terms(self.terms, args["query"])
             else:
                 return f"unknown tool {name!r}"
         except KeyError as e:
@@ -850,6 +896,7 @@ async def answer_with_agent(
     focus: str | None = None,
     docs: KnowledgeEngine | None = None,
     summary: str = "",
+    terms: TermRepository | None = None,
 ) -> QueryResult:
     """With `decider`, the abstain guard runs on the answer (part of the system: the guarded
     answer is what gets cached); with `embedder`, search_code also ranks by code embeddings.
@@ -860,7 +907,9 @@ async def answer_with_agent(
     `docs` (the chat's agent route), the documents and team notes are tools too, no repository
     is needed, and the answer is not cached: no document index version is in the key.
     `summary` (a chat's, of the turns before `history`) comes in front of the history; it is
-    not evidence for the guard, being an unchecked model text (plans/chat-memory.md, D2)."""
+    not evidence for the guard, being an unchecked model text (plans/chat-memory.md, D2).
+    `terms` (the workspace's glossary) adds search_terms on the agent route only, which is never
+    cached, so no glossary version is in the cache key."""
     repos = await graph_repo.list_repos()
     if not repos and docs is None:
         raise EnigramError("No repository indexed; run `enigram repo <url>`")
@@ -902,12 +951,14 @@ async def answer_with_agent(
         notes=notes,
         embedder=embedder,
         docs=docs,
+        terms=terms if docs is not None else None,
     )
     if docs is None:
         prompt, tool_set = system_prompt(tools.repo_lines(), focus), TOOLS
     else:
-        prompt = agent_prompt(tools.repo_lines(), focus)
-        tool_set = [*(TOOLS if repos else []), *DOC_TOOLS]
+        prompt = agent_prompt(tools.repo_lines(), focus, glossary=terms is not None)
+        glossary = [TERMS_TOOL] if terms is not None else []
+        tool_set = [*(TOOLS if repos else []), *DOC_TOOLS, *glossary]
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": prompt},
         *(history or []),

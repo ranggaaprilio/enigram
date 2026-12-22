@@ -25,6 +25,7 @@ from enigram.application.ports import (
     DecisionProvider,
     JobRepository,
     KnowledgeEngine,
+    TermRepository,
 )
 from enigram.application.querying import PRECEDENCE, answer_question
 from enigram.application.routing import answer_routed
@@ -71,6 +72,7 @@ TOOL_STEPS = {
     "documents": "Searching the documents",
     "search_documents": "Searching the documents",
     "search_notes": "Reading team notes",
+    "search_terms": "Reading the glossary",
 }
 
 
@@ -456,12 +458,14 @@ async def answer_as(
     embedder: CodeEmbedder,
     engine: Callable[[], Awaitable[KnowledgeEngine]],
     repo_names: Callable[[], Awaitable[list[str]]],
+    terms: TermRepository | None = None,
 ) -> QueryResult:
     """One agent's answer. The follow-up rewritten to stand alone picks the route, asks the
     documents (LightRAG gets no history) and is what the abstain guard judges; the code agent
     gets the question itself with the history. The agent route skips the router: the code
     agent's loop gets the documents and team notes as tools too. The session's summary of the
-    turns before the history goes into the rewrite and to the code agent."""
+    turns before the history goes into the rewrite and to the code agent. The agent route
+    may also search the glossary (`terms`)."""
     standalone = await standalone_question(model, history, question, summary)
 
     async def ask_code(docs: KnowledgeEngine | None = None) -> QueryResult:
@@ -480,6 +484,7 @@ async def answer_as(
             focus=agent.focus,
             docs=docs,
             summary=summary,
+            terms=terms,
         )
 
     async def ask_docs() -> QueryResult:

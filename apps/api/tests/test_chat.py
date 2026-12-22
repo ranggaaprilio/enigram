@@ -166,6 +166,7 @@ def test_the_agent_route_is_a_custom_agent_choice_and_its_tools_have_steps():
     assert fields["route"] == "agent"
     assert TOOL_STEPS["search_documents"] == "Searching the documents"
     assert TOOL_STEPS["search_notes"] == "Reading team notes"
+    assert TOOL_STEPS["search_terms"] == "Reading the glossary"
 
 
 def test_a_custom_agent_is_checked_and_its_note_types_join_the_focus():

@@ -1687,6 +1687,7 @@ def create_app(
             embedder=ws.code_embedder,
             engine=engine,
             repo_names=repo_names,
+            terms=await ws.deps.new_terms(ws.store),
         )
 
         events: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
