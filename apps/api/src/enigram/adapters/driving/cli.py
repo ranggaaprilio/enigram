@@ -259,6 +259,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "citations", help="check every file:line@sha citation of an answers file"
     )
     citations.add_argument("answers", type=Path, help="data/eval/answers-<system>-<ts>.json")
+    compare = gsub.add_parser(
+        "compare", help="which questions two answer files of the same questions differ on"
+    )
+    compare.add_argument("a", type=Path, help="data/eval/answers-<system>-<ts>.json")
+    compare.add_argument("b", type=Path, help="the other run")
     labels = gsub.add_parser("labels", help="count human claim labels in a label sheet")
     labels.add_argument("sheet", type=Path, help="data/eval/labels-<mode>-<ts>.md")
     blind = gsub.add_parser(
@@ -921,6 +926,21 @@ async def _golden_citations(cfg: Config, path: Path) -> int:
     return 0
 
 
+def _golden_compare(a: Path, b: Path) -> int:
+    from enigram.application.evaluation.blind import load_answers
+    from enigram.application.evaluation.compare import compare_answers
+
+    got = compare_answers(load_answers(a), load_answers(b))
+    for key, label in (("citations_changed", "citations"), ("abstain_changed", "abstention")):
+        ids = " ".join(got[key]) or "-"
+        print(f"{label} changed {len(got[key])}/{got['questions']}: {ids}")
+    print(f"p50 seconds {got['p50_secs_a']:.1f} -> {got['p50_secs_b']:.1f}")
+    print(f"tokens {got['tokens_a']:,} -> {got['tokens_b']:,}")
+    if got["failed"]:
+        print(f"not compared, failed in a run: {' '.join(got['failed'])}")
+    return 0
+
+
 def _golden_labels(sheet: Path) -> int:
     from enigram.application.evaluation.claims import count_claims, label_summary, read_labels
 
@@ -1037,6 +1057,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _golden_check(cfg, args.file, args.graph)
             if args.golden_command == "citations":
                 return asyncio.run(_golden_citations(cfg, args.answers))
+            if args.golden_command == "compare":
+                return _golden_compare(args.a, args.b)
             if args.golden_command == "answer":
                 return asyncio.run(_golden_answer(cfg, args))
             if args.golden_command == "route":

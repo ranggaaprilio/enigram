@@ -147,6 +147,14 @@ An answer is **fully valid** when it cites something and every citation holds. A
 such as `roles[0]` are not counted as citations. This is a structural check: it shows that the
 citation points at real code, not that the code proves the sentence.
 
+To see what changed between two runs of the same questions (citations, abstentions, median time,
+tokens), compare their answer files. Clear `data/eval/*-cache` between the runs, or the second one
+returns the first one's answers:
+
+```bash
+enigram golden compare data/eval/answers-enigram-agent-<a>.json data/eval/answers-enigram-agent-<b>.json
+```
+
 ### 4. Label the answers blind (human)
 
 ```bash
