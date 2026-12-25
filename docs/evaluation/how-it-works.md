@@ -287,6 +287,27 @@ What this does and does not show:
 - The document set saturates (both models near 35/35), so it shows no regression rather than
   equal quality.
 
+## How much two runs differ
+
+`enigram-agent` answered the same questions twice on one commit (2026-12-26, `fc8a6a9`,
+`deepseek-flash`, agent version 3.12, `VERIFY_ANSWERS=off`, answer cache cleared before each run):
+
+| Run A → run B | Code dev (`golden.yaml --split dev`, 11) | umami (`golden-umami.yaml`, 43) |
+|---|---|---|
+| Questions whose cited lines differ | 9 | 38 |
+| Questions whose cited files differ | 8 | 23 |
+| Questions whose abstention differs | 0 | 0 |
+| Valid citations | 32/32 → 27/27 | 192/192 → 203/203 |
+| Evidence cited by the agent | not measured | 0.752 → 0.740 |
+| `search_code` recall@6 / recall@20 / MRR@20 | not measured | 0.798 / 0.868 / 0.737 in both |
+| Median seconds | 6.7 → 5.3 | 7.1 → 7.0 |
+| Tokens | 340k → 193k | 1.08M → 1.23M |
+
+So a changed citation says nothing about a code change. Abstention, citation validity and the
+retrieval numbers held still. The evidence cited changed on 10 of the 43 questions, up and down;
+the standard error of the difference is about 0.06, so one run cannot show a change smaller than
+about 0.12. Whether the answers are correct was not labelled.
+
 ## Where things live
 
 | Path | Contents |
