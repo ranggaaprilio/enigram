@@ -63,6 +63,7 @@ Answer = Callable[[ChatAgent, str, list[dict[str, str]], OnTool, str], Awaitable
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 TOKEN_SOURCE = "chat"  # the daily budget's and the Dashboard's source name
 STOPPED = "The server restarted before this answer finished; ask again"
+STOPPED_BY_USER = "You stopped this answer"
 
 # What a tool call looks like while an answer is on its way.
 TOOL_STEPS = {
@@ -360,12 +361,14 @@ async def ask(
     api_key: str | None,
     answer: Answer,
     emit: Emit,
+    stop_reason: Callable[[], str] = lambda: STOPPED,
 ) -> list[ChatMessage]:
     """One turn: store the question, answer it with the history before it, store each answer
     (or its error) and log it as a trace like /query. A panel (several @names) asks its agents
     at once; each gets an equal share of the tokens left today, so together they stay within
     it. `emit` hears the stored question, each tool step (with its agent) and each stored
-    answer as it comes, for the stream."""
+    answer as it comes, for the stream. Cancelled, each unfinished answer is stored with
+    `stop_reason` as its error."""
     catalogue = await agents_of(chat)
     question = check_question(text, catalogue)
     named, asked_text = split_mentions(question, catalogue)
@@ -404,9 +407,9 @@ async def ask(
                 )
                 return await _failed(chat, emit, session, agent, str(e), query_id, meter.total)
             except asyncio.CancelledError:
-                # The API is stopping past its grace period (plans/stateless.md, S6): the
-                # session shows why its question has no answer, instead of nothing.
-                await _failed(chat, emit, session, agent, STOPPED, None, meter.total)
+                # Stopped by its asker, or the API is stopping past its grace period
+                # (plans/stateless.md, S6): the session shows why its question has no answer.
+                await _failed(chat, emit, session, agent, stop_reason(), None, meter.total)
                 raise
             finally:
                 if meter.total:

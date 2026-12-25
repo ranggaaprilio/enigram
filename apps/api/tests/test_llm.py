@@ -1,3 +1,4 @@
+import asyncio
 import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
@@ -816,3 +817,28 @@ async def test_check_tool_call_offers_one_tool_without_forcing_it(cfg, monkeypat
     assert [t["function"]["name"] for t in sent["tools"]] == ["echo"]
     # The agent loop leaves tool_choice to the endpoint (auto); the probe does the same.
     assert "tool_choice" not in sent
+
+
+@pytest.mark.parametrize("call", ["chat", "complete"])
+async def test_a_cancelled_call_counts_its_prompt_even_over_the_cap(cfg, monkeypatch, call):
+    from enigram.domain.budget import metered
+
+    started = asyncio.Event()
+
+    async def hang(*args, **kwargs):
+        started.set()
+        await asyncio.Event().wait()
+
+    _fake_client(monkeypatch, SimpleNamespace(create=hang))
+    monkeypatch.setattr(openai_llm, "openai_complete_if_cache", hang)
+    model, text = openai_llm.OpenAIChatModel(cfg), "x" * 4000
+    prompt = [{"role": "user", "content": text}] if call == "chat" else text
+
+    with metered(10, "test") as meter:
+        task = asyncio.create_task(getattr(model, call)(prompt))
+        await started.wait()
+        task.cancel()
+        # Cancelled, not BudgetExceeded: the turn must still end as stopped.
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert 1000 <= meter.tokens_in < 1050 and meter.tokens_out == 0

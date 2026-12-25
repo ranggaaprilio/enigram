@@ -72,7 +72,8 @@ indexed yet, the index history, graph quality, summaries, what the last run did 
   question at once. Their answers stand side by side on a wide screen and in tabs on a phone,
   each with its own trace and tokens. The next message goes back to the chat's agent.
 - While an answer is on its way the page shows the agent's steps ("Reading a file…"). Each answer
-  has its sources, its tokens and a link to its trace.
+  has its sources, its tokens and a link to its trace. *Stop* ends it; the tokens used so far
+  still count.
 - The first question starts a session and names it; a follow-up sees the answers before it.
 - The owner renames, shares (every member may then read it, not write in it) or deletes a chat.
 - Enter sends, Shift+Enter is a new line. `/ask` opens Chat.

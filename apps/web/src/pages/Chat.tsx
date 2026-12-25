@@ -24,6 +24,7 @@ import {
   Search,
   Share2,
   Sparkles,
+  Square,
   Trash2,
 } from 'lucide-react'
 import {
@@ -34,6 +35,7 @@ import {
   listChatSessions,
   messageOf,
   sendChatMessage,
+  stopChatAnswer,
   updateChatSession,
   type ChatAgent,
   type ChatMessage,
@@ -206,6 +208,16 @@ export default function Chat() {
     }
   }
 
+  // The stream then brings the stopped answer and ends, which clears the turn.
+  async function stop(id: number) {
+    try {
+      const { stopped } = await stopChatAnswer(id)
+      if (!stopped) toast.error('Could not stop: the answer may be finishing')
+    } catch (e) {
+      toast.error(messageOf(e))
+    }
+  }
+
   async function change(body: { title?: string; shared?: boolean; agent?: string }) {
     if (!session) return
     try {
@@ -318,7 +330,12 @@ export default function Chat() {
             <div className="sticky bottom-0 mx-auto w-full max-w-3xl shrink-0 bg-background">
               {error && <ErrorAlert>{error}</ErrorAlert>}
               {writable ? (
-                <Composer busy={turn !== null} agents={agents} onSend={(q) => void send(q)} />
+                <Composer
+                  busy={turn !== null}
+                  agents={agents}
+                  onSend={(q) => void send(q)}
+                  onStop={turn && session ? () => stop(session.id) : undefined}
+                />
               ) : (
                 <p className={cn(muted, 'm-0 border-t py-4 text-center')}>
                   Shared by {session?.owner ?? 'someone'}: you can read it, not write in it.
@@ -890,8 +907,14 @@ function Start(props: {
   )
 }
 
-function Composer(props: { busy: boolean; agents: ChatAgent[]; onSend: (text: string) => void }) {
-  const { busy, agents, onSend } = props
+function Composer(props: {
+  busy: boolean
+  agents: ChatAgent[]
+  onSend: (text: string) => void
+  onStop?: () => Promise<void> // while an answer is being written
+}) {
+  const { busy, agents, onSend, onStop } = props
+  const [stopping, setStopping] = useState(false)
   const mentions = agents.map((a) => `@${a.name}`).join(', ')
   const [text, setText] = useState('')
   // A panel for the next message: the agents picked here are put in front of it as @names.
@@ -984,15 +1007,34 @@ function Composer(props: { busy: boolean; agents: ChatAgent[]; onSend: (text: st
               {`${text.length} / ${MESSAGE_MAX}`}
             </span>
           )}
-          <Button
-            type="submit"
-            size="icon-sm"
-            aria-label="Send"
-            className="rounded-lg"
-            disabled={busy || !text.trim() || panel?.length === 1}
-          >
-            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <ArrowUp aria-hidden />}
-          </Button>
+          {onStop ? (
+            <Button
+              key="stop"
+              type="button"
+              size="icon-sm"
+              aria-label="Stop"
+              title="Stop this answer"
+              className="rounded-lg"
+              disabled={stopping}
+              onClick={() => {
+                setStopping(true)
+                void onStop().finally(() => setStopping(false))
+              }}
+            >
+              <Square className="fill-current" aria-hidden />
+            </Button>
+          ) : (
+            <Button
+              key="send"
+              type="submit"
+              size="icon-sm"
+              aria-label="Send"
+              className="rounded-lg"
+              disabled={busy || !text.trim() || panel?.length === 1}
+            >
+              {busy ? <Loader2 className="animate-spin" aria-hidden /> : <ArrowUp aria-hidden />}
+            </Button>
+          )}
         </div>
       </div>
       <p className="mt-1.5 mb-0 text-center text-[12px] text-muted-foreground max-sm:hidden">

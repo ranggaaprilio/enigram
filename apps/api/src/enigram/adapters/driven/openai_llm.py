@@ -15,7 +15,7 @@ from openai import APIError, AsyncOpenAI
 from enigram.adapters.driven.jev_decider import check_jev
 from enigram.application.ports import ChatReply, ToolCall
 from enigram.config import Config
-from enigram.domain.budget import record_usage
+from enigram.domain.budget import counting_cancelled, record_usage
 from enigram.domain.errors import EnigramError, ProviderUnavailableError
 from enigram.domain.llm_output import repair_relation_lines, strip_think
 
@@ -57,14 +57,16 @@ class _UsageTracker:
 
 async def _complete(cfg: Config, prompt: str, **kwargs: Any) -> str:
     """One completion through LightRAG's client, with its usage recorded."""
-    return await openai_complete_if_cache(
-        cfg.llm_model,
-        prompt,
-        api_key=cfg.llm_api_key,
-        base_url=cfg.llm_base_url,
-        token_tracker=_UsageTracker(),
-        **kwargs,
-    )
+    system, history = kwargs.get("system_prompt") or "", kwargs.get("history_messages") or []
+    with counting_cancelled(prompt + system + "".join(str(m.get("content")) for m in history)):
+        return await openai_complete_if_cache(
+            cfg.llm_model,
+            prompt,
+            api_key=cfg.llm_api_key,
+            base_url=cfg.llm_base_url,
+            token_tracker=_UsageTracker(),
+            **kwargs,
+        )
 
 
 def make_llm_func(cfg: Config):
@@ -142,9 +144,10 @@ class OpenAIChatModel:
             kwargs["response_format"] = {"type": "json_object"}
         start = time.perf_counter()
         try:
-            resp = await self.client.chat.completions.create(
-                model=cfg.llm_model, messages=messages, **kwargs
-            )
+            with counting_cancelled(json.dumps([messages, tools or []], ensure_ascii=False)):
+                resp = await self.client.chat.completions.create(
+                    model=cfg.llm_model, messages=messages, **kwargs
+                )
         except (APIError, httpx.HTTPError) as e:
             raise EnigramError(f"{cfg.llm_provider} chat failed: {e}") from e
         choice = resp.choices[0]

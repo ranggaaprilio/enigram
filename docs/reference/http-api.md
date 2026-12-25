@@ -34,6 +34,7 @@ The minimum role for each route is in [Roles and permissions](roles.md).
 | `PATCH /chat/sessions/{id}` `{title?, shared?, agent?}` | Rename, share, or change the agent that answers (the owner only); a shared session is read-only for the other members |
 | `DELETE /chat/sessions/{id}` | The owner's, or any for an `admin` (204); the traces stay |
 | `POST /chat/sessions/{id}/messages` `{text}` | Ask in your session (see [below](#chat-messages)) |
+| `POST /chat/sessions/{id}/stop` | End the answer being written in your session: `{"stopped": true}`, or false when this API process runs none |
 
 ### Chat messages
 
@@ -46,6 +47,14 @@ The reply is a server-sent event stream:
 1. `question`: stored; `answering` lists the agents.
 2. `step`, per tool call ("Reading a file", with its `agent`).
 3. `answer` per agent (stored; `error` set when it failed, e.g. the budget), or `error`.
+
+After 15 seconds without an event the stream sends a comment line (`: keepalive`), which clients
+ignore, so a proxy does not close it as idle.
+
+`POST /chat/sessions/{id}/stop` cancels every agent still answering, and its model call. Each
+one's `answer` then comes with `error` "You stopped this answer" and the tokens it used (for the
+model call that was cut, an estimate of its prompt); a panel's finished answers stay. It reaches only answers of the API process that gets the call: with several
+replicas it can return `{"stopped": false}` while another one goes on.
 
 A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens count as source
 `chat`, and the answer is stored even if the client leaves.

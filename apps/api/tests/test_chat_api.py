@@ -3,8 +3,11 @@
 sessions; the owner may share one (read-only for the others); another person's private
 session looks missing; the owner or an admin deletes (decided 2026-11-08)."""
 
+import asyncio
 import dataclasses
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from test_api import (  # noqa: F401 - fake_memory and notes_env are fixtures
@@ -404,3 +407,66 @@ def test_an_admin_adds_changes_and_deletes_a_custom_agent(chat_env):
     assert {m["agent"] for m in detail["messages"] if m["role"] == "agent"} == {"security"}
     unknown = client.post(url, json={"text": "@security who?"}, headers=LAPTOP)
     assert _events(unknown)[0][1]["answering"] == ["auto"]  # no such agent: plain text
+
+
+@pytest.fixture
+def slow_agent(chat_env, monkeypatch):
+    """The agent spends tokens, then works until it is cancelled or `finish` is set."""
+    started, finish, cancelled = threading.Event(), threading.Event(), threading.Event()
+
+    async def agent(cfg, chat, graph, question, **kw):
+        record_usage(900, 100)
+        started.set()
+        try:
+            while not finish.is_set():
+                await asyncio.sleep(0.01)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return QueryResult(question, ANSWER, [], [], mode="enigram-agent")
+
+    monkeypatch.setattr(chat_app, "answer_with_agent", agent)
+    with ThreadPoolExecutor() as pool:
+        yield started, finish, cancelled, pool
+        finish.set()
+
+
+def test_stop_cancels_the_answer_and_stores_it_as_stopped(chat_env, slow_agent):
+    client, store, _ = chat_env
+    started, _, cancelled, pool = slow_agent
+    sid = _start(client, agent="technical")["id"]
+    url = f"/chat/sessions/{sid}"
+    asked = pool.submit(client.post, f"{url}/messages", json={"text": "Who?"}, headers=LAPTOP)
+    assert started.wait(5)
+
+    assert client.post(f"{url}/stop", headers=WEB).status_code == 404  # not the owner
+    assert client.post(f"{url}/stop", headers=LAPTOP).json() == {"stopped": True}
+
+    events = _events(asked.result(5))
+    assert cancelled.is_set()
+    assert [e for e, _ in events] == ["question", "answer"]
+    assert events[1][1]["error"] == chat_app.STOPPED_BY_USER and events[1][1]["tokens"] == 1000
+    assert ("chat", "laptop-a", 1000) in store.tokens
+    stored = client.get(url, headers=LAPTOP).json()["messages"]
+    assert [m["error"] for m in stored] == [None, chat_app.STOPPED_BY_USER]
+    # Nothing runs any more.
+    assert client.post(f"{url}/stop", headers=LAPTOP).json() == {"stopped": False}
+
+
+def test_a_quiet_stream_sends_keepalive_comments(chat_env, slow_agent, monkeypatch):
+    from enigram.adapters.driving import http_api
+
+    monkeypatch.setattr(http_api, "KEEPALIVE_SECS", 0.02)
+    client, *_ = chat_env
+    started, finish, _, pool = slow_agent
+    sid = _start(client, agent="technical")["id"]
+    asked = pool.submit(
+        client.post, f"/chat/sessions/{sid}/messages", json={"text": "Who?"}, headers=LAPTOP
+    )
+    assert started.wait(5)
+    threading.Timer(0.2, finish.set).start()
+
+    body = asked.result(5).text
+    question, *quiet, answer, _ = body.split("\n\n")
+    assert question.startswith("event: question") and answer.startswith("event: answer")
+    assert len(quiet) >= 2 and set(quiet) == {": keepalive"}

@@ -290,6 +290,38 @@ describe('Chat', () => {
     )
   })
 
+  it('stops an answer being written, on a stream that also carries keepalive comments', async () => {
+    const fetch = mockFetch({
+      'GET /api/chat/sessions': { body: [session(1)] },
+      'GET /api/chat/sessions/1': { body: { ...session(1), messages: [] } },
+      'POST /api/chat/sessions/1/stop': { body: { stopped: true } },
+    })
+    const json = fetch.getMockImplementation()!
+    let stream: ReadableStreamDefaultController<Uint8Array>
+    const push = (text: string) => stream.enqueue(new TextEncoder().encode(text))
+    const send = (event: string, data: unknown) =>
+      push(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    fetch.mockImplementation(async (u: string, init?: RequestInit) =>
+      u === '/api/chat/sessions/1/messages'
+        ? new Response(new ReadableStream({ start: (c) => void (stream = c) }))
+        : json(u, init),
+    )
+    renderAt('/chat/1')
+    await userEvent.type(await screen.findByLabelText('Message'), 'Who may call /users?{Enter}')
+    send('question', { ...QUESTION, title: 'Chat 1 title', answering: ['technical'] })
+    push(': keepalive\n\n')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+    expect(calls(fetch)).toContain('POST /api/chat/sessions/1/stop')
+    const error = 'You stopped this answer'
+    send('answer', message(2, { role: 'agent', agent: 'technical', error }))
+    stream!.close()
+
+    expect(await screen.findByText(error)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+  })
+
   it('shows a failed answer as an error and keeps the question', async () => {
     withStream(
       {

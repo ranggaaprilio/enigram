@@ -37,6 +37,8 @@ from enigram.application.annotations import (
 )
 from enigram.application.budget import daily_exhausted, query_allowance
 from enigram.application.chat import (
+    STOPPED,
+    STOPPED_BY_USER,
     add_agent,
     agent_json,
     agents_of,
@@ -110,6 +112,7 @@ from enigram.domain.errors import EnigramError, Forbidden, NotFound
 log = logging.getLogger(__name__)
 
 UPLOAD_CHUNK_BYTES = 1024 * 1024
+KEEPALIVE_SECS = 15.0  # a chat stream with nothing to say; load balancers often cut at 60 s idle
 
 # /auth/config tells the UI whether it can sign in; login and callback run before a session.
 OPEN_PATHS = frozenset({"/health", "/auth/config", "/auth/login", "/auth/callback"})
@@ -588,6 +591,7 @@ def create_app(
                 app.state.principals = await deps.new_principals(store)
                 app.state.identity = deps.identity_provider()
                 app.state.chat_turns = set()  # chat answers still running (POST .../messages)
+                app.state.chat_asking = {}  # session id -> its turns that .../stop may cancel
                 if cfg.api_keys:
                     names = [w["name"] for w in await workspaces.list()]
                     await import_env_keys(app.state.principals, cfg, names)
@@ -1661,8 +1665,9 @@ def create_app(
     ) -> StreamingResponse:
         """Ask in your session; the reply is a server-sent event stream: `question` (stored),
         `step` per tool call, then `answer` (stored, with its sources and trace id; `error`
-        set when it failed) or `error` if the turn itself broke. The answer is stored even
-        when the client goes away."""
+        set when it failed) or `error` if the turn itself broke. A quiet stream sends a comment
+        every KEEPALIVE_SECS. The answer is stored even when the client goes away; POST .../stop
+        ends it."""
         owner = _key_name(request)
         try:
             session = await owned(ws.chat, session_id, owner)
@@ -1695,14 +1700,25 @@ def create_app(
         async def emit(event: str, data: dict[str, Any]) -> None:
             await events.put((event, data))
 
+        asking: dict[int, set[asyncio.Task[None]]] = request.app.state.chat_asking
+
+        def stop_reason() -> str:  # .../stop takes the turn out of `asking`; a shutdown does not
+            return STOPPED if task in asking.get(session_id, ()) else STOPPED_BY_USER
+
         async def turn() -> None:
             try:
-                await ask(ws.cfg, ws.chat, ws.store, session, body.text, owner, answer, emit)
+                await ask(
+                    ws.cfg, ws.chat, ws.store, session, body.text, owner, answer, emit, stop_reason
+                )
             except Exception as e:  # the stream must end with something the UI can show
                 log.exception("[chat] session %d: the turn failed", session_id)
                 detail = str(e) if isinstance(e, EnigramError) else "The answer failed"
                 await events.put(("error", {"detail": detail}))
             finally:
+                if running := asking.get(session_id):
+                    running.discard(task)
+                    if not running:
+                        del asking[session_id]
                 await events.put(None)
             # After the stream ends, so nobody waits for it (plans/chat-memory.md).
             try:
@@ -1713,16 +1729,38 @@ def create_app(
         # Kept referenced until done, so a closed connection does not lose the answer.
         task = asyncio.create_task(turn())
         request.app.state.chat_turns.add(task)
+        asking.setdefault(session_id, set()).add(task)
         task.add_done_callback(request.app.state.chat_turns.discard)
 
         async def stream() -> AsyncIterator[str]:
-            while (item := await events.get()) is not None:
+            while True:
+                try:
+                    item = await asyncio.wait_for(events.get(), KEEPALIVE_SECS)
+                except TimeoutError:
+                    yield ": keepalive\n\n"  # a proxy closes a connection that stays silent
+                    continue
+                if item is None:
+                    return
                 event, data = item
                 yield f"event: {event}\ndata: {json.dumps(jsonable_encoder(data))}\n\n"
 
         # X-Accel-Buffering: nginx (the web service) passes each event on at once.
         headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
         return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
+
+    @app.post("/chat/sessions/{session_id}/stop")
+    async def stop_chat_answer(ws: Viewer, request: Request, session_id: int) -> dict[str, bool]:
+        """Cancel what is being answered in your session, all of a panel's agents: each
+        unfinished answer is stored as stopped, with the tokens it used, and the stream ends.
+        `stopped` false: nothing runs in this API process (another replica may hold it)."""
+        try:
+            await owned(ws.chat, session_id, _key_name(request))
+        except EnigramError as e:
+            raise _raise_http(e) from e
+        turns = request.app.state.chat_asking.pop(session_id, set())
+        for task in turns:
+            task.cancel()
+        return {"stopped": bool(turns)}
 
     # Graph edits are jobs: only the worker writes the index (see adapters/driving/worker.py).
     async def enqueue_graph(
