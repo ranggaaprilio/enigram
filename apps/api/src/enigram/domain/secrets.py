@@ -57,3 +57,11 @@ def redact(text: str) -> tuple[str, int]:
         text, n = pattern.subn(REDACTED, text)
         total += n
     return text, total
+
+
+def redact_lines(text: str) -> str:
+    """`redact` for a whole file that is cut into lines afterwards: a value over several lines (a
+    private key) leaves as many lines behind, so line numbers stay right."""
+    for _, pattern in _PATTERNS:
+        text = pattern.sub(lambda m: REDACTED + "\n" * (len(m[0].splitlines()) - 1), text)
+    return text

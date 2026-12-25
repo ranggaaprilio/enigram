@@ -30,7 +30,7 @@ from enigram.application.repo_sync import (
 )
 from enigram.config import Config
 from enigram.domain.errors import EnigramError
-from enigram.domain.secrets import is_secret_path, redact
+from enigram.domain.secrets import is_secret_path, redact, redact_lines
 
 CLONE_FILTER = "blob:none"
 GIT_READ_TIMEOUT_SECS = 60
@@ -203,14 +203,15 @@ class GitTools:
         if size > FILE_MAX_BYTES:
             return f"{path}: larger than {FILE_MAX_BYTES} bytes"
         text = self._git("cat-file", "blob", entry[2]).stdout.decode("utf-8", errors="replace")
-        lines = text.splitlines()
+        # Before cutting: a key that starts above the asked lines is not recognised in them.
+        lines = redact_lines(text).splitlines()
         first = max(1, int(start or 1))
         last = min(len(lines), int(end or first + READ_MAX_LINES - 1), first + READ_MAX_LINES - 1)
         if first > len(lines):
             return f"{path} has {len(lines)} lines"
         body = "\n".join(f"{n}: {lines[n - 1]}" for n in range(first, last + 1))
         tail = f"\n… lines {last + 1}-{len(lines)} not shown" if last < len(lines) else ""
-        return redact(body)[0] + tail
+        return body + tail
 
     def line_count(self, path: str) -> int | None:
         """How many lines the file has at the commit; None when it is not a file read_file
