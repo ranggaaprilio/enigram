@@ -52,8 +52,8 @@ After 15 seconds without an event the stream sends a comment line (`: keepalive`
 ignore, so a proxy does not close it as idle.
 
 `POST /chat/sessions/{id}/stop` cancels every agent still answering, and its model call. Each
-one's `answer` then comes with `error` "You stopped this answer" and the tokens it used; a panel's
-finished answers stay. It reaches only answers of the API process that gets the call: with several
+one's `answer` then comes with `error` "You stopped this answer" and the tokens it used (for the
+model call that was cut, an estimate of its prompt); a panel's finished answers stay. It reaches only answers of the API process that gets the call: with several
 replicas it can return `{"stopped": false}` while another one goes on.
 
 A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens count as source

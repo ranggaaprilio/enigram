@@ -1,6 +1,7 @@
 """Token caps: a meter per job or query that the LLM adapters feed after every provider call,
 and the error raised once it is over its cap. The daily rules live in application/budget.py."""
 
+from asyncio import CancelledError
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -11,6 +12,7 @@ from enigram.domain.errors import EnigramError
 DEFAULT_MAX_TOKENS_PER_JOB = 2_000_000
 DEFAULT_DAILY_TOKEN_BUDGET = 20_000_000
 DEFAULT_PER_KEY_DAILY_TOKENS = 2_000_000
+CHARS_PER_TOKEN = 4  # an estimate, only for calls that report no usage
 BUDGET_EXCEEDED = "budget_exceeded"  # the job status
 
 
@@ -63,6 +65,20 @@ def metered(cap: int | None, what: str) -> Iterator[TokenMeter]:
         yield meter
     finally:
         _current.reset(token)
+
+
+@contextmanager
+def counting_cancelled(sent: str) -> Iterator[None]:
+    """Around a provider call that sends `sent`: a cancelled call reports no usage, though the
+    provider may bill it, so its prompt counts at about 4 characters per token. Without this,
+    asking and stopping again and again would never reach a cap. What the model had written is
+    unknown and not counted. Never raises for the cap: the cancellation goes on."""
+    try:
+        yield
+    except CancelledError:
+        if meter := _current.get():
+            meter.add(len(sent) // CHARS_PER_TOKEN, 0)
+        raise
 
 
 def record_usage(tokens_in: int, tokens_out: int) -> None:
