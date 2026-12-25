@@ -2,6 +2,9 @@
 # Signatures are committed to the unprotected `cla-signatures` branch. The action is archived
 # upstream but works; pinned by commit. Fallback: cla-assistant.io with the same CLA.md.
 # Never add actions/checkout here: pull_request_target runs with a write token.
+# GitHub blocks pull_request_target on public repositories by default. The repository Actions
+# policy "Allow CLA workflow triggers" (Settings > Actions > Policies) allows it, together with
+# issue_comment, for this file only. Without that policy every run ends in startup_failure.
 name: CLA
 on:
   issue_comment:
