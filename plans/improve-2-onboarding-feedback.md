@@ -1,6 +1,7 @@
 # M2: pengguna baru dan lingkaran umpan balik
 
-Bagian dari `improvement-plan.md`. Status: **draf, belum disetujui owner** (2026-12-23).
+Bagian dari `improvement-plan.md`. Status: **daftar, belum dijadwalkan** (owner 2026-12-26:
+hanya M0 dan M1 yang disetujui sekarang; milestone ini bukan komitmen).
 Aturan umum ada di `improve-0-baseline.md`. Prasyarat: M0 langkah 0.1.
 
 Tujuan: Enigram tahu jawaban mana yang gagal, dan pengguna baru sampai ke pertanyaan pertama
@@ -75,7 +76,8 @@ Tes PG di milestone ini butuh `ENIGRAM_TEST_PG_DSN` (lihat aturan di `improve-0-
   (`components/pipeline/SourceRow.tsx:123`).
 - **Tugas.** Polling di tingkat aplikasi hanya selama ada job aktif; toast saat selesai atau
   gagal; pesan error dengan saran untuk kegagalan yang dikenal (kunci salah, repo tidak
-  terjangkau, batas token); tombol sync ulang di samping error.
+  terjangkau, batas token); tombol sync ulang di samping error. Kalau 3.8 (kode error tetap)
+  sudah merge, saran dipilih dari `code`, bukan dari mencocokkan teks pesan.
 - **Verifikasi.** Tes: toast muncul di halaman selain Pipeline; tidak ada polling saat tidak ada job.
 
 ## 2.5 Job yang gagal diulang (P7, M)

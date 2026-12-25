@@ -1,9 +1,13 @@
 # M0: baseline sebelum ada perubahan
 
-Bagian dari `improvement-plan.md`. Status: **draf, belum disetujui owner** (2026-12-23).
+Bagian dari `improvement-plan.md`. Status: **disetujui owner 2026-12-26** (disusun 2026-12-23).
 
 Tujuan: punya angka dan jaring pengaman sebelum milestone lain dikerjakan. Ditambahkan setelah
 sesi dev-team: keempat peran menilai "cara memeriksa" di rencana tidak berarti tanpa baseline.
+
+Dua langkah pindah 2026-12-26 karena bukan baseline untuk M1: angka dan snapshot sidecar (dulu
+0.3) sekarang 5.0 di `improve-5-recipes-php.md`, dan sidik jari graph (dulu 0.5) sekarang 3.11
+di `improve-3-agent-surfaces.md`. Nomor 0.4 tidak digeser supaya rujukan lama tetap cocok.
 
 Aturan untuk semua langkah (berlaku juga di M1-M5):
 
@@ -16,6 +20,9 @@ Aturan untuk semua langkah (berlaku juga di M1-M5):
   alur kodenya yang berubah. Langkah yang membandingkan dengan baseline harus menaikkan
   `AGENT_VERSION` (`application/code_agent.py:74`) atau mengosongkan cache itu dulu; kalau
   tidak, hasil lama yang kembali.
+- PR yang memperbaiki bug membawa tes yang pernah terlihat gagal sebelum perbaikannya, di
+  tingkat termurah yang menangkap bug itu; PR menyebut cara gagalnya. Tes yang tidak pernah
+  terlihat gagal tidak menjaga apa pun. (Diambil dari Omnigraph, ADR 0045.)
 - Commit dan PR tanpa baris atribusi (`Co-Authored-By`, "Generated with").
 - Langkah yang memanggil LLM butuh izin owner dulu; biayanya disebut di langkahnya.
 
@@ -23,11 +30,10 @@ Aturan untuk semua langkah (berlaku juga di M1-M5):
 
 ```
 0.1 ──► 0.2
-0.3        (lepas, tanpa LLM)
 0.4        (lepas, butuh stack jalan)
 ```
 
-0.1, 0.3 dan 0.4 bisa dikerjakan bersamaan. 0.2 menunggu 0.1.
+0.1 dan 0.4 bisa dikerjakan bersamaan. 0.2 menunggu 0.1.
 
 ## 0.1 Tes Postgres yang flaky (S)
 
@@ -62,32 +68,40 @@ Aturan untuk semua langkah (berlaku juga di M1-M5):
 
   Default `--system` adalah `mix` (index dokumen), jadi `--system enigram-agent` wajib ditulis.
   Periksa flag di `--help` sebelum menjalankan; belum saya jalankan sendiri.
-- **Biaya.** 54 jawaban × ~24 ribu token ≈ 1,3 juta token (perkiraan dari rata-rata lama).
+
+  Lalu kosongkan cache itu lagi dan ulangi ketiganya pada commit yang sama (run B). Tanpa
+  mengosongkan cache, run B hanya mengembalikan jawaban run A.
+- **Kenapa dua kali.** Loop agent memakai `temperature=0.0` (`application/pydantic_loop.py:154`),
+  tetapi provider hosted tetap bisa memberi sitasi yang berbeda antar run. Satu run tidak
+  memberi tahu berapa besar selisih yang muncul tanpa perubahan kode, jadi gerbang "sama dengan
+  baseline" bisa gagal tanpa sebab. Pada 43 pertanyaan, satu pertanyaan sudah 2,3 poin.
+- **Biaya.** 2 × 54 jawaban × ~24 ribu token ≈ 2,6 juta token (perkiraan dari rata-rata lama).
   **Minta izin owner sebelum menjalankan.**
-- **Verifikasi.** File hasil ada di `data/eval/` dan ringkasannya ditambahkan ke
+- **Verifikasi.** File hasil kedua run ada di `data/eval/` dan ringkasannya ditambahkan ke
   `docs/evaluation/how-it-works.md` dengan tanggal dan sha.
-- **Selesai bila.** Untuk tiap 54 pertanyaan tercatat: kumpulan sitasi, status abstain, detik
-  dan token; plus recall@6, recall@20 dan MRR@20 untuk umami.
+- **Selesai bila.** Untuk tiap 54 pertanyaan dan tiap run tercatat: kumpulan sitasi, status
+  abstain, detik dan token; plus recall@6, recall@20 dan MRR@20 untuk umami. Selisih A lawan B
+  tertulis di tabel di bawah.
 - **Catatan.** Ini bukan evaluasi penuh (item 14, ditolak owner). Tidak ada pelabelan benar
   atau salah; yang dibandingkan nanti hanya sitasi, status abstain, waktu dan token.
 
-## 0.3 Angka dan snapshot sidecar (S, tanpa LLM)
+### Toleransi gerbang
 
-- **Konteks.** `tools/ts-graph/lib/graph.mjs:131` sudah menulis `calls_resolved_share` ke
-  `report.json`. Angka ini pembanding untuk gerbang PHP (M5) dan belum pernah dicatat.
-  Mesin resep (M5, langkah 5.2) menuntut `entrypoints.jsonl` identik sebelum dan sesudah, dan
-  belum ada snapshot untuk membuktikannya.
-- **Tugas.**
-  1. Jalankan `node tools/ts-graph/index.mjs --repo <dir> --out <dir>` pada tiga repo dengan sha
-     yang dipaku: nestjs-boilerplate (Nest), umami (Next), dan satu repo Express.
-  2. Catat `calls_resolved_share`, jumlah simbol, edge dan entry point per repo.
-  3. Simpan `entrypoints.jsonl` ketiganya sebagai snapshot, dengan skrip pembanding. Kalau
-     ukurannya terlalu besar untuk repo, simpan hash per baris yang sudah diurutkan.
-- **Verifikasi.** `cd tools/ts-graph && npm test` hijau; skrip pembanding melaporkan "identik"
-  pada run kedua.
-- **Selesai bila.** Tiga angka `calls_resolved_share` tertulis di `improve-5-recipes-php.md`.
-- **Keputusan kecil.** Repo Express mana yang dipakai (perlu yang punya mount path bersarang).
-  Kalau repo itu JavaScript, sidecar dijalankan dengan `--javascript`.
+Diisi setelah kedua run selesai. Gerbang di M1 dan M4 yang berbunyi "sama dengan baseline" atau
+"tidak turun dari baseline" dibaca: selisihnya terhadap run A tidak melebihi selisih run A
+lawan run B di tabel ini.
+
+| Ukuran | `dev` (11) | umami (43) |
+|---|---|---|
+| Pertanyaan dengan kumpulan sitasi berbeda | belum diukur | belum diukur |
+| Pertanyaan dengan status abstain berbeda | belum diukur | belum diukur |
+| Selisih "bukti dikutip" | tidak berlaku | belum diukur |
+| Selisih recall@6 | tidak berlaku | belum diukur |
+| Selisih p50 detik | belum diukur | belum diukur |
+
+Kalau selisih A lawan B ternyata besar (misalnya lebih dari seperlima pertanyaan berubah
+sitasinya), gerbang berbasis sitasi tidak bisa dipakai apa adanya. Berhenti dan bahas dengan
+owner sebelum M1 memakainya.
 
 ## 0.4 Smoke test browser (S)
 

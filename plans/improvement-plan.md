@@ -1,6 +1,8 @@
 # Rencana peningkatan: fitur, performa, UX
 
-Disusun 2026-12-23. Status: **draf, belum disetujui owner**. Belum ada kode yang diubah.
+Disusun 2026-12-23. Status (owner 2026-12-26): **M0 dan M1 disetujui**, ditambah 3.9 dan 3.10
+dari M3 beserta langkah yang mereka butuhkan (3.8, 3.1, 3.11). Sisanya daftar, bukan komitmen.
+Belum ada kode yang diubah.
 
 Sumbernya dua: pemindaian kode pada `feat/glossary-search-terms` @ 1a3c9a8, dan riset produk
 serupa. Aplikasi tidak dijalankan dan tidak ada yang diukur, jadi semua angka latensi di bawah
@@ -18,15 +20,45 @@ milestone yang berlaku** (ukuran dan urutan di sana sudah dikoreksi setelah sesi
 
 | Milestone | File | Isi | Langkah asal | Status |
 |---|---|---|---|---|
-| M0 | `improve-0-baseline.md` | Tes flaky, baseline, angka sidecar, smoke test | baru | Dikerjakan pertama |
-| M1 | `improve-1-chat-speed-trust.md` | Waktu per tahap, streaming, sitasi yang bisa diklik | P0-P4 | Setelah M0 |
-| M2 | `improve-2-onboarding-feedback.md` | Umpan balik, first-run, status index, job diulang | P5-P8 | Lepas dari M1 |
-| M3 | `improve-3-agent-surfaces.md` | Tool MCP, ekspor, audit, wiki, PR | P9-P12 | Wiki dan PR menunggu keputusan |
-| M4 | `improve-4-experiments.md` | Jalur cepat, cache, konkurensi index | P13-P15 | Hanya kalau angka mendukung |
-| M5 | `improve-5-recipes-php.md` | Prototipe PHP, mesin resep | P16-P20 | Hanya prototipe; sisanya ditahan |
+| M0 | `improve-0-baseline.md` | Tes flaky, baseline dua run, smoke test | baru | **Disetujui**, dikerjakan pertama |
+| M1 | `improve-1-chat-speed-trust.md` | Waktu per tahap, spike dan streaming, sitasi yang bisa diklik | P0-P4 | **Disetujui**, setelah M0 |
+| M2 | `improve-2-onboarding-feedback.md` | Umpan balik, first-run, status index, job diulang | P5-P8 | Daftar, belum dijadwalkan |
+| M3 | `improve-3-agent-surfaces.md` | Kode error, tool MCP, query graph, index commit lama, sidik jari graph, ekspor, audit, wiki, PR | P9-P12 | **3.8, 3.1, 3.11, 3.9, 3.10 dikerjakan**; sisanya daftar |
+| M4 | `improve-4-experiments.md` | Jalur cepat, cache, konkurensi index | P13-P15 | Daftar; hanya kalau angka mendukung |
+| M5 | `improve-5-recipes-php.md` | Angka sidecar, prototipe PHP, PHP penuh, mesin resep | P16-P20 | Daftar; PHP dan resep tidak lagi saling menunggu |
 
-Milestone pertama yang disarankan: seluruh M0, lalu M1, dengan 2.1 (umpan balik) dan 3.1 (tool
-MCP) dikerjakan bersamaan karena keduanya lepas dan murah.
+Yang dikerjakan (keputusan owner 2026-12-26): seluruh M0, lalu M1, dan sejajar dengan itu
+3.8 → 3.1 → 3.9 → 3.10 dengan 3.11 sebelum 3.10. M2, M4, M5 dan sisa M3 tetap daftar, bukan
+komitmen; tiap langkahnya dijadwalkan sendiri kalau owner memintanya.
+
+Yang berubah 2026-12-26, setelah peninjauan rencana (disetujui owner kecuali satu butir):
+
+- **Baseline 0.2 dijalankan dua kali** (sekitar 2,6 juta token). Selisih kedua run menjadi
+  toleransi gerbang "sama dengan baseline" di M1 dan M4; tanpa itu gerbangnya bisa gagal tanpa
+  ada perubahan kode.
+- **M0 dikecilkan** jadi 0.1, 0.2 dan 0.4. Angka sidecar (dulu 0.3) pindah ke 5.0, dan sidik
+  jari graph (dulu 0.5) pindah ke 3.11, masing-masing di samping pemakainya.
+- **M1 diurutkan ulang**: 1.1 → gerbang → 1.10 (spike streaming) → 1.2 → 1.3 → 1.4. Gerbang
+  setelah 1.1 memeriksa apakah giliran akhir cukup lama untuk membuat streaming sepadan. 1.8
+  (sitasi yang bisa diklik) naik ke depan di sisi web. 1.5 dihapus; 1.6 dan 1.7 keluar dari
+  jalur kritis.
+- **5.5 dilepas dari 5.2**: PHP penuh memakai adapter entry point tulisan tangan dan tidak
+  menunggu mesin resep.
+- **Koreksi kecil**: 1.2 menyebut tiga pilihan (A, B, C), bukan dua; gerbang sidik jari di 4.3
+  dicabut karena konkurensi tidak mengubah graph.
+- **Tidak diambil**: usulan menahan 3.9 dan 3.10 sampai ada bukti kebutuhan. Owner memutuskan
+  keduanya tetap dikerjakan.
+
+Yang berubah 2026-12-26, setelah membandingkan dengan Omnigraph (rinciannya di bagian "Masukan
+dari Omnigraph" di bawah):
+
+- M0 mendapat 0.5 (sidik jari graph, sekarang 3.11) dan satu aturan umum: perbaikan bug membawa tes yang
+  pernah terlihat gagal.
+- M3 mendapat tiga aturan permukaan agent dan 3.8 (kode error tetap). 3.8 naik ke depan 3.1,
+  supaya tool baru lahir dengan kode error.
+- 3.6 mendapat tiga pilihan rancangan dan memakai sidik jari itu untuk verifikasinya.
+- M3 mendapat 3.9 (query graph terstruktur untuk agent) dan 3.10 (index pada commit lama),
+  disetujui owner 2026-12-26 untuk masuk daftar. Urutannya 3.1 → 3.9 → 3.10.
 
 Yang berubah dari daftar P0-P20 di bawah, hasil sesi dev-team:
 
@@ -36,7 +68,7 @@ Yang berubah dari daftar P0-P20 di bawah, hasil sesi dev-team:
   teks jawaban, jadi bisa jalan bersamaan dengan giliran akhir.
 - P2 dipecah tiga; P8, P11 dan P12 masing-masing dipecah; P7 dan P19 naik dari S ke M.
 - "Jawaban identik" diganti "sitasi dan status abstain sama"; kunci cache P14 dilengkapi.
-- P17-P20 ditahan sampai gerbang P16 lolos dan arah v2 diputuskan.
+- P17-P20 ditahan sampai gerbang P16 lolos.
 
 Koreksi dari peninjauan terhadap kode (2026-12-23), yang membuat beberapa baris di bawah keliru:
 
@@ -233,12 +265,57 @@ tidak bergantung pada gelombang 1-4.
 
 ### Ditunda ke rencana lain
 
-- Worker per workspace, parse graph inkremental, index HNSW, link antar repo: masuk
-  `v2-architecture.md`, karena bentuknya bergantung pada keputusan di sana.
+- Worker per workspace, parse graph inkremental, index HNSW, link antar repo: belum
+  direncanakan.
 - Bahasa selain TypeScript dan PHP: menyusul setelah gelombang 5 membuktikan pola sidecar per
   bahasa.
 - "Kenapa" dari PR, Jira, Slack (model Unblocked): lanjutan ide 3, butuh client GitHub dari P11.
 - Metrik dan tracing (OpenTelemetry), rate limit per key: saat deploy AWS dikerjakan.
+
+## Masukan dari Omnigraph
+
+Ditambahkan 2026-12-26. Sumber: https://github.com/ModernRelay/omnigraph pada commit `5096c83`
+(README, panduan MCP, search dan change feed, serta ADR 0045, 0046, 0047 dan "Logical graph
+fingerprints"). Kode Rust-nya tidak dibaca. Omnigraph adalah mesin database graph di atas Lance
+dan object storage; yang diambil adalah aturan kontraknya, bukan mesinnya.
+
+| Yang diambil | Masuk ke |
+|---|---|
+| Satu handler untuk HTTP dan MCP, dengan izin yang sama | Aturan permukaan agent, M3 |
+| Hasil baca MCP punya batas ukuran | Aturan permukaan agent, 3.1 |
+| Penolakan membawa kode tetap dan satu cara memperbaiki | 3.8, dipakai 2.4 |
+| Sidik jari logis graph untuk membuktikan dua graph sama | 3.11, dipakai 3.10 dan 3.6 |
+| Tiap perbaikan bug membawa tes yang pernah terlihat gagal | Aturan umum, M0 |
+| Tulisan agent sebagai usulan yang dipublikasikan kemudian | Pilihan rancangan B di 3.6 |
+| Panduan pakai sebagai resource MCP | Tugas kecil di 3.1 |
+| Agent bisa bertanya ke graph dengan filter, bukan hanya lewat tool tetap | 3.9 (filter tertutup, bukan bahasa query) |
+| Membaca graph pada commit lama | 3.10 (snapshot per tag, bukan riwayat penuh) |
+
+Tidak diambil, dengan alasannya:
+
+- Lance, object storage, bahasa query `.gq`, `cluster.yaml`: itu mesinnya.
+- Policy Cedar: peran per workspace sudah ada.
+- Simulasi deterministik, TLA+, Lean: sepadan untuk mesin penyimpanan, berlebihan di sini.
+- Branch dan merge tiga arah: kebutuhan Enigram hanya index sementara untuk head PR (3.6).
+- Change feed dengan cursor: `what_changed_since` sudah ada; cursor baru berguna kalau ada
+  konsumen luar yang harus tahan putus.
+- Tulis bersyarat (412 kalau data sudah bergerak): belum ada laporan edit note yang saling
+  menimpa. Ditinjau lagi kalau itu muncul.
+- Laporan status index dengan enam keadaan: `check_readiness` sudah menjawab kebutuhan yang
+  sama; kode alasannya ikut 3.8.
+
+Sudah ada di Enigram, jadi tidak jadi langkah: fusi peringkat RRF dengan pemutus seri per id
+(`code_embeddings.py:36-42`), `body_hash` per simbol, deteksi `needs_verification` dan
+`orphaned` dengan kandidat relink (`application/staleness.py`), note usulan agent yang menunggu
+persetujuan manusia, dan tanda `readOnlyHint` di tool MCP.
+
+Dokumen "rencana adopsi mekanisme Omnigraph" (2026-12-26, dari luar repo) mengusulkan enam fase.
+Fase 3 dan 5 sudah ada di kode; fase 4 sebagian besar sudah ada dan sisanya (satu query, HNSW)
+menunggu angka 1.1; fase 6 tercakup aturan M0. Fase 1 (index per run) tercatat sebagai pilihan
+B di 3.6. Fase 2 (parse per `tsconfig`, ringkasan lazy untuk melepas `CODE_MAX_*`) tidak
+dijadwalkan: batasnya sudah bisa dimatikan (`0`), dan belum ada repo nyata yang gagal karena
+ukurannya. Langkah nolnya, kalau repo seperti itu muncul: jalankan sidecar dengan batas 0 dan
+catat RAM, waktu dan perkiraan token.
 
 ## Urutan yang disarankan
 

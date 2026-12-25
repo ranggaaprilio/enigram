@@ -1,6 +1,7 @@
 # M4: eksperimen dengan gerbang ukur
 
-Bagian dari `improvement-plan.md`. Status: **draf, belum disetujui owner** (2026-12-23).
+Bagian dari `improvement-plan.md`. Status: **daftar, belum dijadwalkan** (owner 2026-12-26:
+hanya M0 dan M1 yang disetujui sekarang; milestone ini bukan komitmen).
 Aturan umum ada di `improve-0-baseline.md`.
 
 Prasyarat keras untuk 4.1 dan 4.2: M0 langkah 0.2 (baseline) dan M1 langkah 1.1 (waktu per
@@ -34,9 +35,10 @@ Ketiganya lepas satu sama lain. Kerjakan hanya yang didukung angka 1.1.
   penilainya sendiri, dan cara termurah yang tidak butuh penilai adalah: coba sekali jalan
   untuk semua pertanyaan, lalu jatuh ke loop kalau guard menolak.
 - **Tugas.** Jawab dari `search_code` sekali jalan; kalau guard menolak, jatuh ke loop penuh.
-- **Gerbang.** Pada 43 pertanyaan umami: "bukti dikutip" tidak turun dari baseline 0.2
-  (0,798 pada run agent R1 lama), dan p50 turun minimal separuh, dihitung termasuk
-  pertanyaan yang jatuh ke loop.
+- **Gerbang.** Pada 43 pertanyaan umami: "bukti dikutip" tidak turun dari baseline 0.2 lebih
+  dari toleransi yang tertulis di 0.2 (selisih antara dua run baseline; angka lama 0,798 dari
+  run agent R1), dan p50 turun minimal separuh, dihitung termasuk pertanyaan yang jatuh ke
+  loop.
 - **Biaya.** Dua kali ~43 pertanyaan. Minta izin owner.
 
 ## 4.2 Cache jawaban di produksi (P14, M)
@@ -74,10 +76,12 @@ Ketiganya lepas satu sama lain. Kerjakan hanya yang didukung angka 1.1.
   menaikkannya mungkin juga mengubah konkurensi pertanyaan dokumen.
 - **Tugas.** Batch embedding paralel dengan batas; ukur default 2, 4 dan 8.
 - **Gerbang.** Waktu index penuh nestjs-boilerplate turun, tanpa error 429 dari provider, dan
-  jumlah ringkasan yang tersimpan sama.
+  jumlah ringkasan serta jumlah embedding yang tersimpan sama. Sidik jari graph tidak dipakai
+  di sini (dicabut 2026-12-26): konkurensi hanya mengubah ringkasan dan embedding, dan keduanya
+  sengaja tidak masuk sidik jari.
 - **Biaya.** Tiga kali index penuh (ringkasan LLM). Minta izin owner.
 
-## Ditunda ke v2
+## Tidak termasuk
 
-Worker per workspace, parse graph inkremental dan index HNSW tidak ada di sini; bentuknya
-bergantung pada `v2-architecture.md`.
+Worker per workspace, parse graph inkremental dan index HNSW tidak ada di sini dan belum
+direncanakan.
