@@ -45,6 +45,7 @@ import {
 } from '../api'
 import { formatAgo } from '../format'
 import Answer from '@/components/Answer'
+import AnswerFeedback from '@/components/AnswerFeedback'
 import ErrorAlert from '@/components/ErrorAlert'
 import Loading from '@/components/Loading'
 import { Badge } from '@/components/ui/badge'
@@ -748,7 +749,7 @@ function AgentAnswer(props: { message: ChatMessage; label: (agent: string | null
           <Answer result={asResult(m)} />
         </div>
       )}
-      <p className={cn(muted, 'mt-1 mb-0 flex flex-wrap items-center gap-x-3 gap-y-1')}>
+      <div className={cn(muted, 'mt-1 flex flex-wrap items-center gap-x-3 gap-y-1')}>
         {!m.error && m.text && (
           <Button
             type="button"
@@ -761,9 +762,10 @@ function AgentAnswer(props: { message: ChatMessage; label: (agent: string | null
             <Copy aria-hidden /> Copy
           </Button>
         )}
+        {!m.error && m.query_id !== null && <AnswerFeedback message={m} />}
         {m.query_id !== null && <WsLink to={`/trace/${m.query_id}`}>View trace</WsLink>}
         {m.tokens > 0 && <span>{m.tokens.toLocaleString('en-US')} tokens</span>}
-      </p>
+      </div>
     </>
   )
 }

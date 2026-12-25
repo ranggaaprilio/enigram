@@ -261,11 +261,39 @@ async def session_detail(
     """The session and its messages; each answer with the sources of its trace."""
     session = await readable(chat, session_id, owner)
     messages = await chat.messages(session_id)
-    results = await store.answer_sources([m.query_id for m in messages if m.query_id])
+    answers = [m.query_id for m in messages if m.query_id]
+    results = await store.answer_sources(answers)
+    given = await chat.feedback(answers, owner)
     return {
         **session_json(session, owner),
-        "messages": [message_json(m, results.get(m.query_id or 0), badges) for m in messages],
+        "messages": [
+            message_json(m, results.get(m.query_id or 0), badges)
+            | {"feedback": given.get(m.query_id or 0)}
+            for m in messages
+        ],
     }
+
+
+async def give_feedback(
+    chat: ChatRepository,
+    session_id: int,
+    message_id: int,
+    by: str | None,
+    value: str | None,
+    comment: str = "",
+) -> None:
+    """The caller's verdict on an answer they may read, their own or in a shared session; None
+    takes it back."""
+    await readable(chat, session_id, by)
+    found = next((m for m in await chat.messages(session_id) if m.id == message_id), None)
+    if found is None:
+        raise NotFound(f"No message {message_id} in chat session {session_id}")
+    if found.role != "agent" or found.query_id is None:
+        raise EnigramError("Only an answer can get feedback")
+    if value is None:
+        await chat.clear_feedback(found.query_id, by)
+    else:
+        await chat.set_feedback(found.query_id, by, value, comment.strip())
 
 
 # A follow-up ("and a normal user?") means little alone. The abstain guard judges a question

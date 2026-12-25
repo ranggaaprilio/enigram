@@ -965,6 +965,12 @@ export interface ChatMessage {
   sources?: Source[]
   found?: boolean | null
   verification?: VerificationView | null
+  feedback?: Feedback | null // the caller's own
+}
+
+export interface Feedback {
+  value: 'up' | 'down'
+  comment: string
 }
 
 export interface ChatSessionDetail extends ChatSession {
@@ -1026,6 +1032,19 @@ export const updateChatSession = (
 // Ends the answer being written; false when this API process runs none for the session.
 export const stopChatAnswer = (id: number) =>
   sendJson<{ stopped: boolean }>(`/chat/sessions/${id}/stop`, {})
+
+const feedbackPath = (session: number, message: number) =>
+  `/chat/sessions/${session}/messages/${message}/feedback`
+
+export const setFeedback = (session: number, message: number, feedback: Feedback) =>
+  request<null>(feedbackPath(session, message), {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(feedback),
+  })
+
+export const clearFeedback = (session: number, message: number) =>
+  request<null>(feedbackPath(session, message), { method: 'DELETE' })
 
 export const deleteChatSession = (id: number) =>
   request<null>(`/chat/sessions/${id}`, { method: 'DELETE' })

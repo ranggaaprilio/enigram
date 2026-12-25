@@ -1060,6 +1060,7 @@ class FakeChatStore:
         self.rows: dict[int, ChatSession] = {}
         self.msgs: list[ChatMessage] = []
         self.agents: dict[str, CustomAgent] = {}
+        self.given: dict[tuple[int, str | None], dict[str, str]] = {}
         self.tick = 0
 
     def _now(self) -> datetime:
@@ -1100,6 +1101,15 @@ class FakeChatStore:
             s = dataclasses.replace(s, agent=agent)
         self.rows[session_id] = s
         return s
+
+    async def set_feedback(self, query_id, by, value, comment):
+        self.given[query_id, by] = {"value": value, "comment": comment}
+
+    async def clear_feedback(self, query_id, by):
+        self.given.pop((query_id, by), None)
+
+    async def feedback(self, query_ids, by):
+        return {q: f for (q, who), f in self.given.items() if q in query_ids and who == by}
 
     async def delete_session(self, session_id):
         self.msgs = [m for m in self.msgs if m.session_id != session_id]

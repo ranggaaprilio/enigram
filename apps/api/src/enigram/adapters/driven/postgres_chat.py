@@ -1,4 +1,4 @@
-"""ChatRepository on Postgres: three own tables, scoped to one workspace. Shares the job store's
+"""ChatRepository on Postgres: four own tables, scoped to one workspace. Shares the job store's
 pool and never closes it. Message text is never logged."""
 
 from typing import Any
@@ -50,6 +50,18 @@ CREATE TABLE IF NOT EXISTS chat_agents (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (workspace, name)
+);
+-- What readers thought of an answer, one verdict per person. By query, not by message: like the
+-- trace it stays when the chat is deleted.
+CREATE TABLE IF NOT EXISTS answer_feedback (
+    workspace TEXT NOT NULL,
+    query_id BIGINT NOT NULL,
+    principal TEXT NOT NULL,  -- '' when the API has no access control
+    value TEXT NOT NULL CHECK (value IN ('up', 'down')),
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (workspace, query_id, principal)
 );
 """
 
@@ -184,6 +196,36 @@ class PostgresChat:
             session_id,
         )
         return [_message(r) for r in rows]
+
+    async def set_feedback(self, query_id: int, by: str | None, value: str, comment: str) -> None:
+        await self.pool.execute(
+            "INSERT INTO answer_feedback (workspace, query_id, principal, value, comment) "
+            "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (workspace, query_id, principal) "
+            "DO UPDATE SET value = $4, comment = $5, updated_at = now()",
+            self.workspace,
+            query_id,
+            by or "",
+            value,
+            comment,
+        )
+
+    async def clear_feedback(self, query_id: int, by: str | None) -> None:
+        await self.pool.execute(
+            "DELETE FROM answer_feedback WHERE workspace = $1 AND query_id = $2 AND principal = $3",
+            self.workspace,
+            query_id,
+            by or "",
+        )
+
+    async def feedback(self, query_ids: list[int], by: str | None) -> dict[int, dict[str, str]]:
+        rows = await self.pool.fetch(
+            "SELECT query_id, value, comment FROM answer_feedback "
+            "WHERE workspace = $1 AND query_id = ANY($2::bigint[]) AND principal = $3",
+            self.workspace,
+            query_ids,
+            by or "",
+        )
+        return {r["query_id"]: {"value": r["value"], "comment": r["comment"]} for r in rows}
 
     async def custom_agents(self) -> list[CustomAgent]:
         rows = await self.pool.fetch(

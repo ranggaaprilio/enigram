@@ -74,6 +74,8 @@ indexed yet, the index history, graph quality, summaries, what the last run did 
 - While an answer is on its way the page shows the agent's steps ("Reading a file…"). Each answer
   has its sources, its tokens and a link to its trace. *Stop* ends it; the tokens used so far
   still count.
+- The thumbs under an answer record whether it was right; a thumb down also takes a comment. Each
+  reader has one verdict per answer, and others do not see it in the chat.
 - A code citation (`path:lines@commit`) in an answer or its sources, here and on the Trace page,
   opens the code beside the answer with the cited lines marked, and a link to the symbol on the
   Knowledge page when the answer resolved one. Once the repository is indexed at a newer commit,

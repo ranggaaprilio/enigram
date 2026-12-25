@@ -27,6 +27,7 @@ async def chat(pool):
     yield chat
     await pool.execute("DELETE FROM chat_sessions WHERE workspace = $1", chat.workspace)
     await pool.execute("DELETE FROM chat_agents WHERE workspace = $1", chat.workspace)
+    await pool.execute("DELETE FROM answer_feedback WHERE workspace = $1", chat.workspace)
 
 
 async def test_sessions_are_the_owners_and_the_shared_newest_first(chat, pool):
@@ -121,3 +122,21 @@ async def test_an_older_summary_never_replaces_a_newer_one(chat):
         13,
         "T",  # the rest of the update still applies
     )
+
+
+async def test_feedback_is_one_verdict_per_person_and_can_change(chat, pool):
+    await chat.set_feedback(12, "alice@example.com", "down", "Wrong file")
+    await chat.set_feedback(12, "bob@example.com", "up", "")
+    await chat.set_feedback(13, None, "up", "")  # no access control
+    assert await chat.feedback([12, 13], "alice@example.com") == {
+        12: {"value": "down", "comment": "Wrong file"}
+    }
+    await chat.set_feedback(12, "alice@example.com", "up", "")
+    assert await chat.feedback([12], "alice@example.com") == {12: {"value": "up", "comment": ""}}
+    assert await chat.feedback([12, 13], None) == {13: {"value": "up", "comment": ""}}
+
+    await chat.clear_feedback(12, "alice@example.com")
+    assert await chat.feedback([12], "alice@example.com") == {}
+    assert set(await chat.feedback([12], "bob@example.com")) == {12}  # only their own
+    other = PostgresChat(pool, f"test_{uuid4().hex[:8]}")
+    assert await other.feedback([12], "bob@example.com") == {}

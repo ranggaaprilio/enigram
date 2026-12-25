@@ -122,6 +122,7 @@ A new member gets `viewer`. Setting up keys and sign-in: [Access control](../sel
 | Route | Minimum |
 |---|---|
 | `GET /chat/agents`, `GET`/`POST /chat/sessions`, `GET`/`PATCH /chat/sessions/{id}`, `POST /chat/sessions/{id}/messages`, `POST /chat/sessions/{id}/stop` | `viewer`. Only the session's owner writes in it, renames or shares it; another person's session is readable only when shared, else 404 |
+| `PUT`/`DELETE /chat/sessions/{id}/messages/{message_id}/feedback` | `viewer`, on any answer they may read |
 | `DELETE /chat/sessions/{id}` | The owner, or `admin` (anyone's) |
 | `POST /chat/agents`, `PATCH`/`DELETE /chat/agents/{name}` | `admin` (built-in agents cannot change) |
 
