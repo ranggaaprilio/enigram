@@ -1,14 +1,22 @@
 # M5: resep entry point dan PHP
 
-Bagian dari `improvement-plan.md`. Status: **draf, belum disetujui owner** (2026-12-23).
+Bagian dari `improvement-plan.md`. Status: **daftar, belum dijadwalkan** (owner 2026-12-26:
+hanya M0 dan M1 yang disetujui sekarang; milestone ini bukan komitmen).
 Aturan umum ada di `improve-0-baseline.md`.
 
-Tujuan: Enigram menyesuaikan diri dengan framework repo yang di-index tanpa adapter tulisan
-tangan, dan mendukung PHP (permintaan owner 2026-12-23).
+Tujuan, dua hal yang sejak 2026-12-26 tidak lagi saling menunggu:
 
-Yang jalan sekarang hanya **5.1**. Langkah 5.2-5.5 ditahan sampai dua hal jelas: gerbang 5.1
-lolos, dan arah `v2-architecture.md` diputuskan. Tiga peran di sesi dev-team menilai sisanya
-berisiko terbuang kalau v2 mengubah fondasi ingestion.
+- **PHP** (permintaan owner 2026-12-23): 5.0 → 5.1 → gerbang → 5.5.
+- **Resep entry point**, supaya Enigram menyesuaikan diri dengan framework repo yang di-index
+  tanpa adapter tulisan tangan: 5.2 → 5.3 → 5.4.
+
+Dulu 5.5 menunggu 5.2. Sekarang PHP penuh memakai satu adapter entry point tulisan tangan
+untuk framework repo owner, seperti adapter Nest, Next dan Express yang ada. Itu jalan
+terpendek ke PHP, dan mesin resep tidak perlu menulis ulang tiga adapter yang sudah jalan
+hanya supaya PHP bisa mulai.
+
+Kalau milestone ini dijadwalkan, yang dikerjakan pertama 5.0 lalu 5.1. 5.5 ditahan sampai
+gerbang 5.1 lolos. 5.2-5.4 ditahan sampai owner memutuskan jalur resep dimulai.
 
 ## Prinsip
 
@@ -22,13 +30,13 @@ berisiko terbuang kalau v2 mengubah fondasi ingestion.
 ## Urutan
 
 ```
-0.3 ─► 5.1 ─► [gerbang + keputusan v2] ─► 5.2 ─► 5.3 ─► 5.4
-                                           └────────────► 5.5
+PHP:    5.0 ─► 5.1 ─► [gerbang] ─► 5.5
+Resep:  5.0 ─► 5.2 ─► 5.3 ─► 5.4     (ditahan; bukan prasyarat PHP)
 ```
 
-## Angka pembanding dari 0.3
+## Angka pembanding dari 5.0
 
-Diisi setelah M0 langkah 0.3 selesai.
+Diisi setelah langkah 5.0 selesai.
 
 | Repo | `calls_resolved_share` | Entry point |
 |---|---|---|
@@ -36,9 +44,29 @@ Diisi setelah M0 langkah 0.3 selesai.
 | umami | belum diukur | belum diukur |
 | repo Express | belum diukur | belum diukur |
 
+## 5.0 Angka dan snapshot sidecar (S, tanpa LLM)
+
+Dulu 0.3 di M0; dipindah ke sini 2026-12-26 karena pemakainya hanya milestone ini.
+
+- **Konteks.** `tools/ts-graph/lib/graph.mjs:131` sudah menulis `calls_resolved_share` ke
+  `report.json`. Angka ini pembanding untuk gerbang PHP (5.1) dan belum pernah dicatat.
+  Mesin resep (5.2) menuntut `entrypoints.jsonl` identik sebelum dan sesudah, dan
+  belum ada snapshot untuk membuktikannya.
+- **Tugas.**
+  1. Jalankan `node tools/ts-graph/index.mjs --repo <dir> --out <dir>` pada tiga repo dengan sha
+     yang dipaku: nestjs-boilerplate (Nest), umami (Next), dan satu repo Express.
+  2. Catat `calls_resolved_share`, jumlah simbol, edge dan entry point per repo.
+  3. Simpan `entrypoints.jsonl` ketiganya sebagai snapshot, dengan skrip pembanding. Kalau
+     ukurannya terlalu besar untuk repo, simpan hash per baris yang sudah diurutkan.
+- **Verifikasi.** `cd tools/ts-graph && npm test` hijau; skrip pembanding melaporkan "identik"
+  pada run kedua.
+- **Selesai bila.** Tiga angka `calls_resolved_share` tertulis di tabel di atas.
+- **Keputusan kecil.** Repo Express mana yang dipakai (perlu yang punya mount path bersarang).
+  Kalau repo itu JavaScript, sidecar dijalankan dengan `--javascript`.
+
 ## 5.1 Prototipe sidecar PHP (P16, M)
 
-- **Bergantung pada.** 0.3.
+- **Bergantung pada.** 5.0.
 - **Keputusan owner (menahan langkah ini).** Framework dan versi PHP yang dituju; repo PHP
   mana yang dipakai untuk mengukur. Kode tanpa deklarasi tipe jauh lebih sulit daripada PHP 8.
 - **Konteks.** Kontrak sidecar: `symbols.jsonl`, `edges.jsonl`, `entrypoints.jsonl`,
@@ -57,7 +85,7 @@ Diisi setelah M0 langkah 0.3 selesai.
      hanya mengukur cakupan.
 - **Yang tidak diukur di sini.** Rencana awal punya gerbang kedua: entry point yang ditemukan
   dibanding hitungan manual dari file route. Prototipe ini hanya memakai adapter `generic`,
-  jadi pemeriksaan itu pindah ke 5.5, tempat resep entry point PHP dibuat.
+  jadi pemeriksaan itu pindah ke 5.5, tempat adapter entry point PHP dibuat.
 - **Yang sudah diketahui akan bolong.** Variabel tanpa tipe; nama fungsi tanpa namespace di
   dalam namespace; facade Laravel, `app('nama')`, method Eloquent.
 - **Verifikasi.** Tes fixture kecil di `tools/php-graph/test`; keluaran lolos validasi
@@ -70,7 +98,7 @@ Diisi setelah M0 langkah 0.3 selesai.
   export (Next), pemanggilan fungsi (Express).
 - **Tugas.** Skema JSON tertutup untuk tiga pola; Nest, Next dan Express ditulis ulang sebagai
   resep bawaan.
-- **Verifikasi.** Snapshot `entrypoints.jsonl` dari 0.3 identik untuk ketiga repo.
+- **Verifikasi.** Snapshot `entrypoints.jsonl` dari 5.0 identik untuk ketiga repo.
 - **Risiko.** Mount path lintas file (`app.use('/api', router)`, 220 baris di `express.mjs`)
   mungkin tidak muat di resep. Kalau snapshot Express tidak bisa dibuat identik, Express tetap
   adapter tulisan tangan dan itu dicatat sebagai batas resep.
@@ -97,9 +125,9 @@ Diisi setelah M0 langkah 0.3 selesai.
 
 ## 5.5 PHP penuh (P20, L, ditahan)
 
-- **Bergantung pada.** 5.1 lolos gerbang, 5.2.
-- **Tugas.** Pemilih sidecar per bahasa di `ts_graph_sidecar.py`; resep entry point untuk
-  framework repo owner; kosakata edge dan prompt dinetralkan dari TypeScript dan NestJS
+- **Bergantung pada.** 5.1 lolos gerbang. Tidak menunggu 5.2 (diubah 2026-12-26).
+- **Tugas.** Pemilih sidecar per bahasa di `ts_graph_sidecar.py`; adapter entry point tulisan
+  tangan di `tools/php-graph` untuk framework repo owner; kosakata edge dan prompt dinetralkan dari TypeScript dan NestJS
   (`domain/code.py:16-56`); label "perkiraan" di `report.json` dan UI.
 - **Keputusan owner.** Runtime PHP di image API, atau container terpisah.
 - **Verifikasi.** Satu repo PHP ter-index dari UI; entry point yang ditemukan dibanding
