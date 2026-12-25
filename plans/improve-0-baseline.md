@@ -87,21 +87,33 @@ Aturan untuk semua langkah (berlaku juga di M1-M5):
 
 ### Toleransi gerbang
 
-Diisi setelah kedua run selesai. Gerbang di M1 dan M4 yang berbunyi "sama dengan baseline" atau
-"tidak turun dari baseline" dibaca: selisihnya terhadap run A tidak melebihi selisih run A
-lawan run B di tabel ini.
+Diukur 2026-12-26 pada `fc8a6a9`, `VERIFY_ANSWERS=off`, cache dikosongkan sebelum tiap run:
 
-| Ukuran | `dev` (11) | umami (43) |
+| Ukuran (A → B) | `dev` (11) | umami (43) |
 |---|---|---|
-| Pertanyaan dengan kumpulan sitasi berbeda | belum diukur | belum diukur |
-| Pertanyaan dengan status abstain berbeda | belum diukur | belum diukur |
-| Selisih "bukti dikutip" | tidak berlaku | belum diukur |
-| Selisih recall@6 | tidak berlaku | belum diukur |
-| Selisih p50 detik | belum diukur | belum diukur |
+| Pertanyaan dengan kumpulan sitasi berbeda | 9 | 38 |
+| Pertanyaan dengan kumpulan file tersitasi berbeda | 8 | 23 |
+| Pertanyaan dengan status abstain berbeda | 0 | 0 |
+| Sitasi valid | 32/32 → 27/27 | 192/192 → 203/203 |
+| "Bukti dikutip" | tidak berlaku | 0,752 → 0,740 |
+| recall@6 / recall@20 / MRR@20 | tidak berlaku | 0,798 / 0,868 / 0,737, sama |
+| p50 detik | 6,7 → 5,3 | 7,1 → 7,0 |
+| Token | 340 ribu → 193 ribu | 1,08 juta → 1,23 juta |
 
-Kalau selisih A lawan B ternyata besar (misalnya lebih dari seperlima pertanyaan berubah
-sitasinya), gerbang berbasis sitasi tidak bisa dipakai apa adanya. Berhenti dan bahas dengan
-owner sebelum M1 memakainya.
+**Batas seperlima terlampaui** (9 dari 11 dan 38 dari 43), jadi gerbang "sitasi sama dengan
+baseline" tidak bisa dipakai.
+
+Selisih "bukti dikutip" yang hanya 0,012 juga menyesatkan sebagai toleransi: nilainya berubah
+pada 10 dari 43 pertanyaan, naik dan turun hampir saling meniadakan. Galat baku selisih
+berpasangannya sekitar 0,06, jadi perubahan di bawah kira-kira 0,12 pada satu run belum bisa
+dibedakan dari kebetulan.
+
+Gerbang pengganti (disetujui owner 2026-12-26):
+
+- M1: status abstain sama untuk 11 pertanyaan `dev`, dan semua sitasi valid
+  (`enigram golden citations`).
+- M4 langkah 4.1: "bukti dikutip" tidak turun lebih dari 0,12 dari rata-rata run A dan B (0,746).
+- Perubahan pencarian: recall@6, recall@20 dan MRR@20 sama persis, karena tidak berubah antar run.
 
 ## 0.4 Smoke test browser (S)
 

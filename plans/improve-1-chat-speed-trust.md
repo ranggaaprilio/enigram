@@ -10,8 +10,8 @@ Definisi selesai milestone (angka target adalah usulan, ditetapkan setelah 1.1 m
 
 - teks pertama tampil di bawah 2 detik setelah langkah tool terakhir;
 - sitasi terbuka dalam satu klik;
-- sitasi dan status abstain pada 11 pertanyaan `dev` sama dengan baseline 0.2, dalam toleransi
-  yang tertulis di 0.2.
+- pada 11 pertanyaan `dev`: status abstain sama dengan baseline 0.2, dan semua sitasi valid
+  menurut `enigram golden citations` (kumpulan sitasinya sendiri berubah antar run, lihat 0.2).
 
 ## Urutan
 

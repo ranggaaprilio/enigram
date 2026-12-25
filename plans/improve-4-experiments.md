@@ -16,8 +16,8 @@ Tiap eksperimen hidup di balik flag env yang default-nya mati. Gagal di gerbang 
 dihapus, bukan dibiarkan mati di belakang flag.
 
 Batas yang harus diterima: tidak ada pelabelan benar atau salah (evaluasi penuh ditolak owner).
-Gerbang di sini hanya bisa mengatakan "sitasi dan status abstain tidak berubah", bukan "jawaban
-tetap benar". Semua set soal berasal dari satu repo (umami).
+Gerbang di sini hanya bisa mengatakan "status abstain tidak berubah dan bukti dikutip tidak turun
+jauh", bukan "jawaban tetap benar". Semua set soal berasal dari satu repo (umami).
 
 ## Urutan
 
@@ -35,10 +35,9 @@ Ketiganya lepas satu sama lain. Kerjakan hanya yang didukung angka 1.1.
   penilainya sendiri, dan cara termurah yang tidak butuh penilai adalah: coba sekali jalan
   untuk semua pertanyaan, lalu jatuh ke loop kalau guard menolak.
 - **Tugas.** Jawab dari `search_code` sekali jalan; kalau guard menolak, jatuh ke loop penuh.
-- **Gerbang.** Pada 43 pertanyaan umami: "bukti dikutip" tidak turun dari baseline 0.2 lebih
-  dari toleransi yang tertulis di 0.2 (selisih antara dua run baseline; angka lama 0,798 dari
-  run agent R1), dan p50 turun minimal separuh, dihitung termasuk pertanyaan yang jatuh ke
-  loop.
+- **Gerbang.** Pada 43 pertanyaan umami: "bukti dikutip" minimal 0,626 (rata-rata dua run
+  baseline 0.2, 0,746, dikurangi 0,12), status abstain sama dengan baseline, dan p50 turun
+  minimal separuh, dihitung termasuk pertanyaan yang jatuh ke loop.
 - **Biaya.** Dua kali ~43 pertanyaan. Minta izin owner.
 
 ## 4.2 Cache jawaban di produksi (P14, M)

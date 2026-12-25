@@ -33,9 +33,9 @@ komitmen; tiap langkahnya dijadwalkan sendiri kalau owner memintanya.
 
 Yang berubah 2026-12-26, setelah peninjauan rencana (disetujui owner kecuali satu butir):
 
-- **Baseline 0.2 dijalankan dua kali** (sekitar 2,6 juta token). Selisih kedua run menjadi
-  toleransi gerbang "sama dengan baseline" di M1 dan M4; tanpa itu gerbangnya bisa gagal tanpa
-  ada perubahan kode.
+- **Baseline 0.2 dijalankan dua kali** (2,84 juta token). Sitasi berubah pada 47 dari 54
+  pertanyaan tanpa perubahan kode, jadi gerbang "sitasi sama dengan baseline" di M1 dan M4
+  diganti (disetujui owner 2026-12-26, lihat 0.2).
 - **M0 dikecilkan** jadi 0.1, 0.2 dan 0.4. Angka sidecar (dulu 0.3) pindah ke 5.0, dan sidik
   jari graph (dulu 0.5) pindah ke 3.11, masing-masing di samping pemakainya.
 - **M1 diurutkan ulang**: 1.1 → gerbang → 1.10 (spike streaming) → 1.2 → 1.3 → 1.4. Gerbang
@@ -205,8 +205,7 @@ menyusul kalau versi rakitan terbukti dipakai.
 Hanya dikerjakan kalau angka dari P0 mendukungnya.
 
 - **P13 Jalur cepat.** Pertanyaan sederhana dijawab sekali jalan dari `search_code` tanpa loop.
-  Gerbang: pada 43 pertanyaan umami, sitasi benar tidak turun dan p50 turun minimal separuh.
-  Kalau gagal, dibuang.
+  Gerbangnya ada di 4.1 (`improve-4-experiments.md`). Kalau gagal, dibuang.
 - **P14 Cache jawaban di produksi**, kunci: pertanyaan + sha index + revisi note. Gerbang:
   pertanyaan berulang cukup sering di `enigram_queries` untuk sepadan (dihitung dulu).
 - **P15 Konkurensi index.** Naikkan default `LLM_MAX_ASYNC`, batch embedding paralel. Gerbang:
