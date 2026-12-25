@@ -100,6 +100,11 @@ Diukur 2026-12-26 pada `fc8a6a9`, `VERIFY_ANSWERS=off`, cache dikosongkan sebelu
 | p50 detik | 6,7 → 5,3 | 7,1 → 7,0 |
 | Token | 340 ribu → 193 ribu | 1,08 juta → 1,23 juta |
 
+Catatan 2026-12-26 (ditemukan belakangan): di semua run `dev`, clone repo nestjs gagal karena
+repo itu tidak ditemukan di GitHub, jadi agent menjawab dari graph saja (`read_calls` 0). Run
+`dev` tetap sebanding satu sama lain, tetapi tidak menguji `read_file` dan `grep`; run umami
+menguji keduanya.
+
 **Batas seperlima terlampaui** (9 dari 11 dan 38 dari 43), jadi gerbang "sitasi sama dengan
 baseline" tidak bisa dipakai.
 
