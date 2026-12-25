@@ -86,6 +86,9 @@ class FakeJobStore:
     async def get_query(self, query_id):
         return next((q for q in self.queries if q["id"] == query_id), None)
 
+    async def answer_sources(self, query_ids):
+        return {q["id"]: q["result"] for q in self.queries if q["id"] in query_ids and q["result"]}
+
     async def list_queries(self, limit=50):
         keep = ("id", "source", "question", "mode", "found", "error", "api_key", "created_at")
         return [{k: q[k] for k in keep} for q in reversed(self.queries)][:limit]
