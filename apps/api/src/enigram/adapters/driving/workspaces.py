@@ -21,6 +21,7 @@ from enigram.application.ports import (
     JobRepository,
     KnowledgeEngine,
     MemoryRepository,
+    TermRepository,
 )
 from enigram.config import Config
 from enigram.domain.errors import NotFound
@@ -45,6 +46,7 @@ class Workspace:
     code_embedder: CodeEmbedder  # search_code's semantic channel on /query and MCP
     chat: ChatRepository  # chat sessions and messages (plan item 8)
     index_state: IndexState  # the document manifest and chunks the worker writes
+    terms: TermRepository  # the glossary
     blobs: BlobStore  # uploaded and synced source files (BLOB_URL's bucket)
     engine: KnowledgeEngine | None = None  # the home one opens at start, others on first use
 
@@ -120,6 +122,7 @@ async def _build(cfg: Config, deps: Deps, store: JobRepository) -> Workspace:
     notes = await deps.new_annotations(store)
     chat = await deps.new_chat(store)
     index_state = await deps.new_index_state(store)
+    terms = await deps.new_terms(store)
     return Workspace(
         cfg,
         deps,
@@ -132,5 +135,6 @@ async def _build(cfg: Config, deps: Deps, store: JobRepository) -> Workspace:
         deps.code_embedder(),
         chat,
         index_state,
+        terms,
         deps.new_blob_store(),
     )

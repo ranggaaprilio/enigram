@@ -545,6 +545,7 @@ def create_app(
             code_embedder=ws.code_embedder,
             conflicts=ws.conflicts,
             index_state=ws.index_state,
+            terms=ws.terms,
             cfg=ws.cfg,
             deps=ws.deps,
         )
@@ -1438,12 +1439,12 @@ def create_app(
         limit: Annotated[int, Query(ge=1, le=500)] = 200,
     ) -> list[dict[str, Any]]:
         """The glossary: verified terms first, rejected ones only by status."""
-        found = await (await ws.deps.new_terms(ws.store)).list(status=status, q=q, limit=limit)
+        found = await ws.terms.list(status=status, q=q, limit=limit)
         return [jsonable_encoder(asdict(t)) for t in found]
 
     @app.get("/terms/{term_id}")
     async def get_term_route(ws: Viewer, term_id: int) -> dict[str, Any]:
-        term = await (await ws.deps.new_terms(ws.store)).get(term_id)
+        term = await ws.terms.get(term_id)
         if term is None:
             raise HTTPException(404, f"No term {term_id}")
         return jsonable_encoder(asdict(term))
@@ -1457,9 +1458,8 @@ def create_app(
             tuple(link.model_dump() for link in body.links),
             body.proposed,
         )
-        terms = await ws.deps.new_terms(ws.store)
         try:
-            term = await create_term(ws.code_graph, terms, new, _actor(request), _role(request))
+            term = await create_term(ws.code_graph, ws.terms, new, _actor(request), _role(request))
         except EnigramError as e:
             raise _raise_http(e) from e
         return jsonable_encoder(asdict(term))
@@ -1469,10 +1469,9 @@ def create_app(
         ws: Contributor, request: Request, term_id: int, body: TermPatch
     ) -> dict[str, Any]:
         changes = body.model_dump(exclude_unset=True)
-        terms = await ws.deps.new_terms(ws.store)
         try:
             term = await change_term(
-                ws.code_graph, terms, term_id, changes, _actor(request), _role(request)
+                ws.code_graph, ws.terms, term_id, changes, _actor(request), _role(request)
             )
         except EnigramError as e:
             raise _raise_http(e) from e
@@ -1481,7 +1480,7 @@ def create_app(
     @app.delete("/terms/{term_id}", status_code=204)
     async def delete_term_route(ws: Maintainer, request: Request, term_id: int) -> None:
         try:
-            await delete_term(await ws.deps.new_terms(ws.store), term_id, _actor(request))
+            await delete_term(ws.terms, term_id, _actor(request))
         except EnigramError as e:
             raise _raise_http(e) from e
 
@@ -1702,7 +1701,7 @@ def create_app(
             embedder=ws.code_embedder,
             engine=engine,
             repo_names=repo_names,
-            terms=await ws.deps.new_terms(ws.store),
+            terms=ws.terms,
         )
 
         events: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
