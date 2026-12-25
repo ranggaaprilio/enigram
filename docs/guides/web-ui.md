@@ -74,6 +74,10 @@ indexed yet, the index history, graph quality, summaries, what the last run did 
 - While an answer is on its way the page shows the agent's steps ("Reading a file…"). Each answer
   has its sources, its tokens and a link to its trace. *Stop* ends it; the tokens used so far
   still count.
+- A code citation (`path:lines@commit`) in an answer or its sources, here and on the Trace page,
+  opens the code beside the answer with the cited lines marked, and a link to the symbol on the
+  Knowledge page when the answer resolved one. Once the repository is indexed at a newer commit,
+  citations of older answers no longer open.
 - The first question starts a session and names it; a follow-up sees the answers before it.
 - The owner renames, shares (every member may then read it, not write in it) or deletes a chat.
 - Enter sends, Shift+Enter is a new line. `/ask` opens Chat.

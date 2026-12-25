@@ -68,7 +68,7 @@ A new member gets `viewer`. Setting up keys and sign-in: [Access control](../sel
 
 | Route | Minimum |
 |---|---|
-| `GET /repos`, `GET /repos/{id}/symbols`, `/features`, `/tree`, `/symbols/{symbol}`, `GET /targets` | `viewer` |
+| `GET /repos`, `GET /repos/{id}/symbols`, `/features`, `/tree`, `/symbols/{symbol}`, `GET /code`, `GET /targets` | `viewer` |
 | `POST /repos` without `token`, `DELETE /repos/{id}` | `maintainer` |
 | `POST /repos` with `token` | `admin` |
 | `POST /repos/{id}/secret` | `admin` |

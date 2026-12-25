@@ -44,6 +44,15 @@ try {
 
   const cited = (await answer.innerText()).match(CITATION) ?? []
   if (!cited.length) throw new Error(`the answer cites no code: ${page.url()}`)
+
+  // A citation opens the code it points at.
+  const citation = answer.getByRole('button', { name: /:\d+(-\d+)?@/ }).first()
+  const text = await citation.innerText()
+  await citation.click()
+  const line = page.locator('[data-cited] > span').first()
+  await line.waitFor()
+  const start = text.match(/:(\d+)/)[1]
+  if ((await line.innerText()) !== start) throw new Error(`${text} opened another line`)
   const secs = ((Date.now() - started) / 1000).toFixed(1)
   console.log(`ok: ${cited.length} citation(s) in ${secs} s, ${page.url()}`)
 } catch (e) {

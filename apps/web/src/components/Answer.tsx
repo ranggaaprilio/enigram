@@ -1,14 +1,19 @@
-import { Children, cloneElement, isValidElement, type ReactNode } from 'react'
+import { Children, cloneElement, isValidElement, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Check, CircleDashed, Info } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import type { QueryResult, VerificationView } from '../api'
+import type { QueryResult, Source, VerificationView } from '../api'
 import { sourceLabel } from '../format'
+import CitedCodePanel from './CitedCodePanel'
 
 // The per-sentence origin tags the API appends (domain/origin.py ORIGINS), and the verdict
 // marker withMarks puts after them.
 const TAG = /\[(code|summary|human|document|unsupported)\]|\[=(verified|unverified)\]/g
+// A code citation, `path:start-end@sha` (domain/code.py CITATION).
+const CITATION =
+  /(?:[\w./@-]|\[\[[\w.-]+\]\]|\[[\w.-]+\]|\([\w.-]+\))+\.(?:tsx?|jsx?|[mc][jt]s|json|md|sql):\d+(?:-\d+)?@[0-9a-f]{7,40}/
+const TAG_OR_CITATION = new RegExp(`${TAG.source}|(${CITATION.source})`, 'g')
 const TAGS = /(?:\[(?:code|summary|human|document|unsupported)\])+/g
 const FENCE = /^\s*(```|~~~)/
 const HEADING = /^\s*#{1,6}\s/
@@ -50,17 +55,39 @@ export function withMarks(answer: string, marks: VerificationView['marks']): str
   return n === marks.length ? lines.join('\n') : answer
 }
 
-// Turns origin tags in text nodes into badges, through nested elements (emphasis, links).
-function badgify(children: ReactNode): ReactNode {
+function CitationButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      title="Show the code"
+      className="cursor-pointer text-left text-link [overflow-wrap:anywhere] hover:underline"
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  )
+}
+
+// Turns origin tags in text nodes into badges and code citations into buttons, through nested
+// elements (emphasis, links).
+function badgify(children: ReactNode, onCitation: (citation: string) => void): ReactNode {
   return Children.map(children, (child) => {
     if (typeof child === 'string') {
       const parts: ReactNode[] = []
       let last = 0
-      for (const match of child.matchAll(TAG)) {
+      for (const match of child.matchAll(TAG_OR_CITATION)) {
         const start = match.index ?? 0
         const verdict = match[2] as keyof typeof VERDICT | undefined
-        parts.push(child.slice(last, start).replace(/ $/, ''))
-        if (verdict) {
+        const citation = match[3]
+        const before = child.slice(last, start)
+        parts.push(citation ? before : before.replace(/ $/, ''))
+        if (citation) {
+          parts.push(
+            <CitationButton key={start} onClick={() => onCitation(citation)}>
+              {citation}
+            </CitationButton>,
+          )
+        } else if (verdict) {
           const { label, Icon } = VERDICT[verdict]
           parts.push(
             <span key={start} className={`verdict verdict-${verdict}`} title={label}>
@@ -82,7 +109,7 @@ function badgify(children: ReactNode): ReactNode {
       return parts
     }
     if (isValidElement<{ children?: ReactNode }>(child) && child.props.children !== undefined) {
-      return cloneElement(child, undefined, badgify(child.props.children))
+      return cloneElement(child, undefined, badgify(child.props.children, onCitation))
     }
     return child
   })
@@ -91,6 +118,13 @@ function badgify(children: ReactNode): ReactNode {
 // Answers are LLM output: react-markdown renders no raw HTML, so keep rehype-raw out.
 export default function Answer({ result }: { result: QueryResult }) {
   const view = result.verification
+  const [cited, setCited] = useState<{ citation: string; target?: string } | null>(null)
+  const openSource = (s: Source) => setCited({ citation: s.citation, target: s.target })
+  // The API ends every citation in its sources as start-end, also for one line.
+  const openCitation = (citation: string) => {
+    const full = citation.replace(/:(\d+)@/, ':$1-$1@')
+    setCited({ citation, target: result.sources.find((s) => s.citation === full)?.target })
+  }
   const answer = view ? withMarks(result.answer, view.marks) : result.answer
   return (
     <div className="mt-8">
@@ -106,8 +140,8 @@ export default function Answer({ result }: { result: QueryResult }) {
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}
           components={{
-            p: ({ children }) => <p>{badgify(children)}</p>,
-            li: ({ children }) => <li>{badgify(children)}</li>,
+            p: ({ children }) => <p>{badgify(children, openCitation)}</p>,
+            li: ({ children }) => <li>{badgify(children, openCitation)}</li>,
             h1: ({ children }) => <h3>{children}</h3>,
             h2: ({ children }) => <h3>{children}</h3>,
             h3: ({ children }) => <h3>{children}</h3>,
@@ -131,12 +165,21 @@ export default function Answer({ result }: { result: QueryResult }) {
           <ul className="max-w-[72ch] divide-y border-t text-sm">
             {result.sources.map((source) => (
               <li key={source.ref} title={source.citation} className="py-2">
-                [{source.ref}] {sourceLabel(source)}
+                {source.origin === 'code' ? (
+                  <CitationButton onClick={() => openSource(source)}>
+                    [{source.ref}] {sourceLabel(source)}
+                  </CitationButton>
+                ) : (
+                  <>
+                    [{source.ref}] {sourceLabel(source)}
+                  </>
+                )}
               </li>
             ))}
           </ul>
         </>
       )}
+      <CitedCodePanel cited={cited} onClose={() => setCited(null)} />
     </div>
   )
 }
