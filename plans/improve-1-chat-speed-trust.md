@@ -74,6 +74,25 @@ berubah. Dari rincian 11 pertanyaan `dev`:
   dikecilkan menjadi dua hal itu saja.
 - Kalau di atasnya: lanjut ke 1.10.
 
+**Hasil 2026-12-26** (`7415905`, 11 pertanyaan `dev`, `VERIFY_ANSWERS=off`, cache kosong, 263
+ribu token):
+
+| | Median | Rentang |
+|---|---|---|
+| Total wall-clock (detik) | 7,1 | 4,3 - 30,6 |
+| Loop (detik) | 6,7 | 4,3 - 30,1 |
+| Giliran akhir (detik) | 1,1 | 0,8 - 1,4 |
+| Bagian giliran akhir dari total | 16% | 4% - 26% |
+| Giliran tool | 4 | 2 - 16 |
+| Guard (detik) | 0,36 | 0,30 - 0,47; tidak jalan pada 2 jawaban abstain |
+
+Kedua ambang tidak tercapai: giliran akhir di bawah 2 detik dan di bawah seperempat total. Yang
+paling lambat adalah yang paling banyak giliran tool-nya (b47: 16 giliran, 30,6 detik). Ini
+jalur `enigram-agent` tanpa riwayat chat; rewrite dan route dokumen belum diukur dengan
+pertanyaan sungguhan. Gerbang M1 lolos: status abstain sama dengan baseline, sitasi valid 37/37.
+
+1.10, 1.2 dan 1.3 menunggu keputusan owner.
+
 Kedua ambang itu usulan; owner menetapkannya setelah melihat angkanya. 1.8 tidak terpengaruh
 gerbang ini.
 
