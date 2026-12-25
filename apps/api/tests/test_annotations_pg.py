@@ -263,7 +263,8 @@ async def test_proposal_columns_filters_and_events_since(notes, pool):
     assert [n.id for n in await notes.list(via="mcp")] == [proposal.id]
     assert [n.id for n in await notes.list(conflict=True)] == [plain.id]
 
-    since = datetime.now(UTC) - timedelta(seconds=1)
+    # Postgres' clock, not this machine's: Docker's can lag by seconds.
+    since = await pool.fetchval("SELECT now()")
     await notes.update(plain.id, {"status": "needs_verification"}, "worker", "flagged")
     await notes.update(proposal.id, {"text": "edited"}, "web", "edited")
     other = PostgresAnnotations(pool, f"test_{uuid4().hex[:8]}")

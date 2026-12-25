@@ -54,13 +54,15 @@ async def test_keys_roles_owner_and_revocation(principals):
 
 
 async def test_user_sessions_expire_and_end_with_revocation(principals):
-    from datetime import UTC, datetime, timedelta
+    from datetime import timedelta
 
     repo, tag = principals
     user = await repo.create(f"ann@example.com-{tag}", "user", None, "default")
     await repo.set_display_name(user.id, "Ann Lee")
     assert not user.signed_in  # invited, not yet come
-    soon, gone = datetime.now(UTC) + timedelta(days=1), datetime.now(UTC) - timedelta(seconds=1)
+    # Postgres' clock, not this machine's: Docker's can lag by seconds.
+    now = await repo.pool.fetchval("SELECT now()")
+    soon, gone = now + timedelta(days=1), now - timedelta(seconds=1)
     await repo.create_session(user.id, f"live-{tag}", soon)
     await repo.create_session(user.id, f"old-{tag}", gone)
 
