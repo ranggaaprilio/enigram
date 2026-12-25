@@ -998,6 +998,10 @@ export const updateChatSession = (
     body: JSON.stringify(body),
   })
 
+// Ends the answer being written; false when this API process runs none for the session.
+export const stopChatAnswer = (id: number) =>
+  sendJson<{ stopped: boolean }>(`/chat/sessions/${id}/stop`, {})
+
 export const deleteChatSession = (id: number) =>
   request<null>(`/chat/sessions/${id}`, { method: 'DELETE' })
 
@@ -1045,7 +1049,8 @@ export async function sendChatMessage(
     buffer += decoder.decode(value, { stream: !done })
     let end
     while ((end = buffer.indexOf('\n\n')) >= 0) {
-      onEvent(parseEvent(buffer.slice(0, end)))
+      const block = buffer.slice(0, end)
+      if (!block.startsWith(':')) onEvent(parseEvent(block)) // a comment keeps a quiet stream open
       buffer = buffer.slice(end + 2)
     }
     if (done) return
