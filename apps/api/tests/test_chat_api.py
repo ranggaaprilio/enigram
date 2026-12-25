@@ -470,3 +470,19 @@ def test_a_quiet_stream_sends_keepalive_comments(chat_env, slow_agent, monkeypat
     question, *quiet, answer, _ = body.split("\n\n")
     assert question.startswith("event: question") and answer.startswith("event: answer")
     assert len(quiet) >= 2 and set(quiet) == {": keepalive"}
+
+
+def test_opening_a_session_reads_its_sources_once(chat_env, monkeypatch):
+    client, store, _ = chat_env
+    sid = _start(client, agent="technical")["id"]
+    for i in range(10):
+        client.post(f"/chat/sessions/{sid}/messages", json={"text": f"Q{i}?"}, headers=LAPTOP)
+    reads = []
+    for name in ("get_query", "answer_sources"):
+        real = getattr(store, name)
+        monkeypatch.setattr(store, name, lambda *a, n=name, r=real: reads.append(n) or r(*a))
+
+    messages = client.get(f"/chat/sessions/{sid}", headers=LAPTOP).json()["messages"]
+
+    assert len(messages) == 20 and reads == ["answer_sources"]
+    assert all(m["sources"] and m["found"] for m in messages if m["role"] == "agent")

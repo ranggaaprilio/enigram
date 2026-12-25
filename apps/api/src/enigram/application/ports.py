@@ -154,6 +154,11 @@ class JobRepository(Protocol):
 
     async def get_query(self, query_id: int) -> dict[str, Any] | None: ...
 
+    async def answer_sources(self, query_ids: list[int]) -> dict[int, dict[str, Any]]:
+        """What a chat shows of these queries' results, by query id: `sources`, `found` and, in
+        `extra`, `origins` and `verification`. Queries without a result are left out."""
+        ...
+
     async def list_queries(self, limit: int = 50) -> list[dict[str, Any]]: ...
 
     async def search_graph(

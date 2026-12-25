@@ -251,6 +251,21 @@ class PostgresJobStore:
             return None
         return {**dict(row), "result": _loads(row["result"])}
 
+    async def answer_sources(self, query_ids: list[int]) -> dict[int, dict[str, Any]]:
+        # Cut in SQL: a result also holds its chunks and the agent's whole trace.
+        rows = await self.pool.fetch(
+            "SELECT id, jsonb_build_object("
+            "'sources', COALESCE(result->'sources', '[]'), 'found', result->'found', "
+            "'extra', jsonb_build_object("
+            "'origins', COALESCE(result#>'{extra,origins}', '{}'), "
+            "'verification', result#>'{extra,verification}')) AS result "
+            "FROM enigram_queries "
+            "WHERE workspace = $1 AND id = ANY($2::bigint[]) AND result IS NOT NULL",
+            self.workspace,
+            query_ids,
+        )
+        return {r["id"]: _loads(r["result"]) for r in rows}
+
     async def list_queries(self, limit: int = 50) -> list[dict[str, Any]]:
         """Newest first, without the stored result: the list view only needs the summary."""
         rows = await self.pool.fetch(

@@ -260,11 +260,12 @@ async def session_detail(
 ) -> dict[str, Any]:
     """The session and its messages; each answer with the sources of its trace."""
     session = await readable(chat, session_id, owner)
-    messages = []
-    for m in await chat.messages(session_id):
-        trace = await store.get_query(m.query_id) if m.query_id else None
-        messages.append(message_json(m, (trace or {}).get("result") or None, badges))
-    return {**session_json(session, owner), "messages": messages}
+    messages = await chat.messages(session_id)
+    results = await store.answer_sources([m.query_id for m in messages if m.query_id])
+    return {
+        **session_json(session, owner),
+        "messages": [message_json(m, results.get(m.query_id or 0), badges) for m in messages],
+    }
 
 
 # A follow-up ("and a normal user?") means little alone. The abstain guard judges a question

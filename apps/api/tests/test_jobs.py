@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+from dataclasses import replace
 from uuid import uuid4
 
 import asyncpg
@@ -169,6 +170,28 @@ async def test_query_log_round_trip(store):
     assert (err["found"], err["result"], err["error"]) == (None, None, "Connection error.")
     assert (ok["api_key"], err["api_key"]) == ("laptop-a", None)
     assert (await store.list_queries())[1]["api_key"] == "laptop-a"
+
+
+async def test_answer_sources_cuts_the_results_of_many_queries(store, pool):
+    extra = {"origins": {"code": 2}, "verification": {"sentences": []}, "trace": ["long"]}
+    result = replace(to_result("Who?", success_response(), 1.5), extra=extra)
+    plain = to_result("Why?", success_response(), 1.5)
+    checked = await store.log_query("api", "Who?", "mix", result=result)
+    old = await store.log_query("api", "Why?", "mix", result=plain)
+    failed = await store.log_query("api", "Q?", "mix", error="x")
+    other = PostgresJobStore(pool, f"test_{uuid4().hex[:8]}")
+
+    found = await store.answer_sources([checked, old, failed, 0])
+
+    assert set(found) == {checked, old}
+    stored = (await store.get_query(checked))["result"]
+    assert found[checked] == {
+        "sources": stored["sources"],
+        "found": True,
+        "extra": {"origins": {"code": 2}, "verification": {"sentences": []}},
+    }
+    assert found[old]["extra"] == {"origins": {}, "verification": None}
+    assert await other.answer_sources([checked]) == {}
 
 
 async def test_list_queries_newest_first_per_workspace(store, pool):
