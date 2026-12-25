@@ -48,6 +48,7 @@ from enigram.application.chat import (
     change_session,
     check_question,
     delete_session,
+    give_feedback,
     list_agents,
     new_session,
     owned,
@@ -210,6 +211,11 @@ class ChatSessionChange(BaseModel):
     title: str | None = None
     shared: bool | None = None  # every member of the workspace may read it (read-only)
     agent: str | None = None  # answers when a message names no @agent
+
+
+class FeedbackCreate(BaseModel):
+    value: Literal["up", "down"]
+    comment: str = Field(default="", max_length=1000)
 
 
 class ChatMessageCreate(BaseModel):
@@ -1664,6 +1670,28 @@ def create_app(
         """The owner's, or any for an admin; its messages go with it (traces stay)."""
         try:
             await delete_session(ws.chat, session_id, _key_name(request), _role(request))
+        except EnigramError as e:
+            raise _raise_http(e) from e
+        return Response(status_code=204)
+
+    @app.put("/chat/sessions/{session_id}/messages/{message_id}/feedback", status_code=204)
+    async def set_answer_feedback(
+        ws: Viewer, request: Request, session_id: int, message_id: int, body: FeedbackCreate
+    ) -> Response:
+        """The caller's verdict on an answer; a later one replaces it."""
+        by = _key_name(request)
+        try:
+            await give_feedback(ws.chat, session_id, message_id, by, body.value, body.comment)
+        except EnigramError as e:
+            raise _raise_http(e) from e
+        return Response(status_code=204)
+
+    @app.delete("/chat/sessions/{session_id}/messages/{message_id}/feedback", status_code=204)
+    async def clear_answer_feedback(
+        ws: Viewer, request: Request, session_id: int, message_id: int
+    ) -> Response:
+        try:
+            await give_feedback(ws.chat, session_id, message_id, _key_name(request), None)
         except EnigramError as e:
             raise _raise_http(e) from e
         return Response(status_code=204)

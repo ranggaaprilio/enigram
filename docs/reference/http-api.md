@@ -34,6 +34,7 @@ The minimum role for each route is in [Roles and permissions](roles.md).
 | `PATCH /chat/sessions/{id}` `{title?, shared?, agent?}` | Rename, share, or change the agent that answers (the owner only); a shared session is read-only for the other members |
 | `DELETE /chat/sessions/{id}` | The owner's, or any for an `admin` (204); the traces stay |
 | `POST /chat/sessions/{id}/messages` `{text}` | Ask in your session (see [below](#chat-messages)) |
+| `PUT /chat/sessions/{id}/messages/{message_id}/feedback` `{value, comment?}` | Your verdict (`up` or `down`, comment at most 1000 characters) on an answer you may read; a later one replaces it (204). `DELETE` takes it back. `GET /chat/sessions/{id}` returns only your own, as `feedback`. It belongs to the answer's trace and stays when the chat is deleted |
 | `POST /chat/sessions/{id}/stop` | End the answer being written in your session: `{"stopped": true}`, or false when this API process runs none |
 
 ### Chat messages

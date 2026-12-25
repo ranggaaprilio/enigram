@@ -486,3 +486,38 @@ def test_opening_a_session_reads_its_sources_once(chat_env, monkeypatch):
 
     assert len(messages) == 20 and reads == ["answer_sources"]
     assert all(m["sources"] and m["found"] for m in messages if m["role"] == "agent")
+
+
+def test_a_reader_rates_an_answer_and_sees_only_their_own_verdict(chat_env):
+    client, *_ = chat_env
+    sid = _start(client, agent="technical")["id"]
+    client.post(f"/chat/sessions/{sid}/messages", json={"text": "Who?"}, headers=LAPTOP)
+
+    def answer(headers):
+        found = client.get(f"/chat/sessions/{sid}", headers=headers).json()["messages"]
+        return next(m for m in found if m["role"] == "agent")
+
+    asked = next(
+        m["id"]
+        for m in client.get(f"/chat/sessions/{sid}", headers=LAPTOP).json()["messages"]
+        if m["role"] == "user"
+    )
+    url = f"/chat/sessions/{sid}/messages/{answer(LAPTOP)['id']}/feedback"
+    down = {"value": "down", "comment": " Wrong file "}
+    assert answer(LAPTOP)["feedback"] is None
+    assert client.put(url, json=down, headers=LAPTOP).status_code == 204
+    assert answer(LAPTOP)["feedback"] == {"value": "down", "comment": "Wrong file"}
+
+    # Someone else: not while it is private; their own verdict once it is shared.
+    assert client.put(url, json={"value": "up"}, headers=WEB).status_code == 404
+    client.patch(f"/chat/sessions/{sid}", json={"shared": True}, headers=LAPTOP)
+    assert client.put(url, json={"value": "up"}, headers=WEB).status_code == 204
+    assert answer(WEB)["feedback"]["value"] == "up"
+    assert client.delete(url, headers=LAPTOP).status_code == 204
+    assert answer(LAPTOP)["feedback"] is None and answer(WEB)["feedback"]["value"] == "up"
+
+    question = url.replace(f"/{answer(LAPTOP)['id']}/", f"/{asked}/")
+    assert client.put(question, json={"value": "up"}, headers=LAPTOP).status_code == 422
+    missing = f"/chat/sessions/{sid}/messages/999/feedback"
+    assert client.put(missing, json={"value": "up"}, headers=LAPTOP).status_code == 404
+    assert client.put(url, json={"value": "meh"}, headers=LAPTOP).status_code == 422

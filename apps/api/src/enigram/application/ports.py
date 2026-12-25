@@ -263,6 +263,16 @@ class ChatRepository(Protocol):
         """Oldest first."""
         ...
 
+    async def set_feedback(self, query_id: int, by: str | None, value: str, comment: str) -> None:
+        """One person's verdict on an answer ("up" or "down"), replacing their earlier one."""
+        ...
+
+    async def clear_feedback(self, query_id: int, by: str | None) -> None: ...
+
+    async def feedback(self, query_ids: list[int], by: str | None) -> dict[int, dict[str, str]]:
+        """This person's own `value` and `comment`, by query id."""
+        ...
+
     async def custom_agents(self) -> list["CustomAgent"]:
         """The workspace's custom agents (C4), by name."""
         ...
