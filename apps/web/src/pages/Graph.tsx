@@ -298,7 +298,7 @@ export default function Graph() {
         </div>
       </form>
 
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={!found}>{error}</ErrorAlert>}
 
       {changes.length > 0 && (
         <ul className="my-4 flex flex-col gap-2" aria-label="Changes">

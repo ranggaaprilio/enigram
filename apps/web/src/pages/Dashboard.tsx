@@ -105,7 +105,7 @@ export default function Dashboard() {
           </div>
         }
       />
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={!fresh}>{error}</ErrorAlert>}
       {!fresh ? !error && <Loading rows={6} /> : <Panels stats={fresh} />}
       {fresh && access.owner && <AllWorkspaces days={days} current={fresh.workspace} />}
     </section>
@@ -474,7 +474,7 @@ function AllWorkspaces({ days, current }: { days: number; current: string }) {
             ? `Each workspace may spend ${number(fresh.budget)} tokens a UTC day.`
             : 'No daily token cap (DAILY_TOKEN_BUDGET is 0).'}
         </p>
-        {error && <ErrorAlert>{error}</ErrorAlert>}
+        {error && <ErrorAlert retry={!fresh}>{error}</ErrorAlert>}
         {!fresh ? (
           !error && <Loading rows={2} />
         ) : (

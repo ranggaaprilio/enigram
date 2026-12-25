@@ -112,7 +112,7 @@ export default function Agents() {
           )
         }
       />
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={agents === null && editing === null}>{error}</ErrorAlert>}
       {editing === '' && (
         <AgentForm initial={EMPTY} isNew onSave={save} onCancel={() => setEditing(null)} />
       )}

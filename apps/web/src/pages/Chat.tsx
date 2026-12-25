@@ -292,7 +292,7 @@ export default function Chat() {
         )}
         {id !== null && !session ? (
           error ? (
-            <ErrorAlert>{error}</ErrorAlert>
+            <ErrorAlert retry>{error}</ErrorAlert>
           ) : (
             <Loading rows={3} />
           )

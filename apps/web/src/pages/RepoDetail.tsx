@@ -89,7 +89,7 @@ export default function RepoDetail() {
         <Empty>Repository {id} not found.</Empty>
       </section>
     )
-  if (!repo) return error ? <ErrorAlert>{error}</ErrorAlert> : <Loading rows={6} />
+  if (!repo) return error ? <ErrorAlert retry>{error}</ErrorAlert> : <Loading rows={6} />
 
   const { quality, summaries, staleness } = repo
   const skipped = Object.entries(quality.files_skipped ?? {}).filter(([, n]) => n > 0)

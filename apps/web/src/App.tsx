@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Toaster } from './components/ui/sonner'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 import { accessOf, AccessProvider } from './access'
 import {
-  ApiError,
   getHealth,
   getMe,
   listWorkspaces,
+  onSignedOut,
   setWorkspace,
   type Me,
   type Workspace,
@@ -14,22 +14,28 @@ import {
 import AppSidebar, { NAV } from './components/AppSidebar'
 import CommandPalette from './components/CommandPalette'
 import Empty from './components/Empty'
+import { RetryPage } from './components/ErrorAlert'
+import ErrorBoundary from './components/ErrorBoundary'
+import Loading from './components/Loading'
 import SignIn from './components/SignIn'
 import { Separator } from './components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from './components/ui/sidebar'
-import Agents from './pages/Agents'
-import Chat from './pages/Chat'
-import Dashboard from './pages/Dashboard'
-import Pipeline from './pages/Pipeline'
-import RepoDetail from './pages/RepoDetail'
-import Graph from './pages/Graph'
-import Knowledge from './pages/Knowledge'
-import Memory from './pages/Memory'
-import Members from './pages/Members'
-import Review from './pages/Review'
-import Setup from './pages/Setup'
-import { TraceDetail, TraceList } from './pages/Trace'
 import { WORKSPACE_NAME } from './workspace'
+
+// One chunk per page, loaded when it is first opened.
+const Agents = lazy(() => import('./pages/Agents'))
+const Chat = lazy(() => import('./pages/Chat'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Pipeline = lazy(() => import('./pages/Pipeline'))
+const RepoDetail = lazy(() => import('./pages/RepoDetail'))
+const Graph = lazy(() => import('./pages/Graph'))
+const Knowledge = lazy(() => import('./pages/Knowledge'))
+const Memory = lazy(() => import('./pages/Memory'))
+const Members = lazy(() => import('./pages/Members'))
+const Review = lazy(() => import('./pages/Review'))
+const Setup = lazy(() => import('./pages/Setup'))
+const TraceList = lazy(() => import('./pages/Trace').then((m) => ({ default: m.TraceList })))
+const TraceDetail = lazy(() => import('./pages/Trace').then((m) => ({ default: m.TraceDetail })))
 
 // An old link (/code?repo=1&symbol=…, /annotations?id=7) opens the same view on Knowledge.
 function Moved({ to, tab }: { to: string; tab?: string }) {
@@ -111,7 +117,13 @@ function WorkspaceShell({ home }: { home: string }) {
 
   // undefined while loading, null when /me could not be read (then the API alone decides)
   const [me, setMe] = useState<Me | null | undefined>(undefined)
-  const [signedOut, setSignedOut] = useState(false) // /me said 401: no session and no key
+  const [signedOut, setSignedOut] = useState(false) // the API said 401: no session and no key
+  const [attempt, setAttempt] = useState(0) // counts Retry
+
+  useEffect(() => {
+    onSignedOut(() => setSignedOut(true))
+    return () => onSignedOut(null)
+  }, [])
 
   useEffect(() => {
     listWorkspaces()
@@ -119,10 +131,7 @@ function WorkspaceShell({ home }: { home: string }) {
       .catch(() => setWorkspaces(null))
     getMe()
       .then(setMe)
-      .catch((e) => {
-        if (e instanceof ApiError && e.status === 401) setSignedOut(true)
-        setMe(null)
-      })
+      .catch(() => setMe(null))
   }, [])
 
   useEffect(() => {
@@ -206,34 +215,40 @@ function WorkspaceShell({ home }: { home: string }) {
                 No workspace “{workspace}”. <Link to={`/w/${home}/dashboard`}>Open {home}</Link>
               </Empty>
             ) : (
-              // Keyed: a switch remounts every page, so none keeps the old workspace's data.
-              <Routes key={workspace}>
-                <Route index element={<Navigate to="dashboard" replace />} />
-                <Route path="pipeline" element={<Pipeline />} />
-                <Route path="pipeline/repos/:id" element={<RepoDetail />} />
-                {/* Before 2026-11-22 the Pipeline page was Documents. */}
-                <Route path="documents" element={<Moved to="pipeline" />} />
-                <Route path="documents/repos/:id" element={<RepoMoved />} />
-                {/* The Ask page became the Auto agent of Chat (2026-11-08). */}
-                <Route path="ask" element={<Moved to="chat" />} />
-                <Route path="chat/:id?" element={<Chat />} />
-                <Route path="knowledge" element={<Knowledge />} />
-                {/* Before item 5 A2: Code and Annotations were pages of their own. */}
-                <Route path="code" element={<Moved to="knowledge" />} />
-                <Route path="annotations" element={<Moved to="knowledge" tab="notes" />} />
-                <Route path="review" element={<Review />} />
-                <Route path="trace" element={<TraceList />} />
-                <Route path="trace/:id" element={<TraceDetail />} />
-                <Route path="graph" element={<Graph />} />
-                <Route path="dashboard" element={<Dashboard />} />
-                {/* Before 2026-11-12 a repository's page was under the Dashboard. */}
-                <Route path="dashboard/repos/:id" element={<RepoMoved />} />
-                <Route path="memory" element={<Memory />} />
-                <Route path="members" element={<Members />} />
-                <Route path="agents" element={<Agents />} />
-                <Route path="setup" element={<Setup />} />
-                <Route path="*" element={<Empty>Not found.</Empty>} />
-              </Routes>
+              <RetryPage value={() => setAttempt((n) => n + 1)}>
+                <ErrorBoundary resetKey={pathname + search}>
+                  <Suspense fallback={<Loading />}>
+                    {/* Keyed: a switch remounts every page, so none keeps the old workspace's data; so does Retry. */}
+                    <Routes key={`${workspace} ${attempt}`}>
+                      <Route index element={<Navigate to="dashboard" replace />} />
+                      <Route path="pipeline" element={<Pipeline />} />
+                      <Route path="pipeline/repos/:id" element={<RepoDetail />} />
+                      {/* Before 2026-11-22 the Pipeline page was Documents. */}
+                      <Route path="documents" element={<Moved to="pipeline" />} />
+                      <Route path="documents/repos/:id" element={<RepoMoved />} />
+                      {/* The Ask page became the Auto agent of Chat (2026-11-08). */}
+                      <Route path="ask" element={<Moved to="chat" />} />
+                      <Route path="chat/:id?" element={<Chat />} />
+                      <Route path="knowledge" element={<Knowledge />} />
+                      {/* Before item 5 A2: Code and Annotations were pages of their own. */}
+                      <Route path="code" element={<Moved to="knowledge" />} />
+                      <Route path="annotations" element={<Moved to="knowledge" tab="notes" />} />
+                      <Route path="review" element={<Review />} />
+                      <Route path="trace" element={<TraceList />} />
+                      <Route path="trace/:id" element={<TraceDetail />} />
+                      <Route path="graph" element={<Graph />} />
+                      <Route path="dashboard" element={<Dashboard />} />
+                      {/* Before 2026-11-12 a repository's page was under the Dashboard. */}
+                      <Route path="dashboard/repos/:id" element={<RepoMoved />} />
+                      <Route path="memory" element={<Memory />} />
+                      <Route path="members" element={<Members />} />
+                      <Route path="agents" element={<Agents />} />
+                      <Route path="setup" element={<Setup />} />
+                      <Route path="*" element={<Empty>Not found.</Empty>} />
+                    </Routes>
+                  </Suspense>
+                </ErrorBoundary>
+              </RetryPage>
             )}
           </div>
         </SidebarInset>

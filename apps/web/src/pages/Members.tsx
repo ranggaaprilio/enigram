@@ -121,7 +121,7 @@ export default function Members() {
         title="Members"
         description={`Who can use ${workspace}, and with which role. A role includes every right of the ones before it.`}
       />
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={members === null && !newKey}>{error}</ErrorAlert>}
 
       {login && (
         <Part

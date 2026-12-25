@@ -197,7 +197,7 @@ export default function Annotations({ embedded = false }: { embedded?: boolean }
           </CollapsibleContent>
         </Collapsible>
       )}
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={notes === null}>{error}</ErrorAlert>}
       {notes === null ? (
         <Loading />
       ) : notes.length === 0 ? (

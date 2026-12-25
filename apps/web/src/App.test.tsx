@@ -518,3 +518,54 @@ describe('Keyboard (U4)', () => {
     await waitFor(() => expect(search).toHaveFocus())
   })
 })
+
+describe('When something fails', () => {
+  it('asks to sign in when the session ends while a page is open', async () => {
+    const routes: Record<string, Reply> = {
+      ...ROUTES,
+      'GET /api/queries?limit=50': { body: [] },
+      'GET /api/auth/config': { body: { login: true } },
+    }
+    mockFetch(routes)
+    renderAt('/w/default/trace')
+    const refresh = await screen.findByRole('button', { name: 'Refresh' })
+
+    routes['GET /api/queries?limit=50'] = { status: 401, body: { detail: 'Missing key' } }
+    await userEvent.click(refresh)
+
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      `/api/auth/login?next=${encodeURIComponent('/w/default/trace')}`,
+    )
+  })
+
+  it('loads the page again on Retry', async () => {
+    const routes: Record<string, Reply> = {
+      ...ROUTES,
+      'GET /api/queries?limit=50': { status: 502, body: { detail: 'Bad gateway' } },
+    }
+    mockFetch(routes)
+    renderAt('/w/default/trace')
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.getByText('Bad gateway')).toBeInTheDocument()
+
+    routes['GET /api/queries?limit=50'] = { body: [] }
+    await userEvent.click(retry)
+
+    await waitFor(() => expect(screen.queryByText('Bad gateway')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument()
+  })
+
+  it('keeps the sidebar when a page breaks, and another page opens', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    // No row where one should be: the Trace page throws while rendering.
+    mockFetch({ ...ROUTES, 'GET /api/queries?limit=50': { body: [null] } })
+    renderAt('/w/default/trace')
+    expect(await screen.findByText('This page could not be shown.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload page' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('link', { name: 'Knowledge' }))
+    await waitFor(() => expect(screen.queryByText('This page could not be shown.')).toBeNull())
+    vi.restoreAllMocks()
+  })
+})
