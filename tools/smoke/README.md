@@ -1,7 +1,7 @@
 # smoke
 
 Opens Chat of a running stack in a real browser, asks one question, waits for the answer and
-checks that it cites code (`path:line@sha`). Exit code 0 when it does, 1 with the reason on stderr
+checks that it cites code (`path:line@sha`) and that a click on a citation opens that line. Exit code 0 when it does, 1 with the reason on stderr
 when it does not. It is not part of CI.
 
 It needs:

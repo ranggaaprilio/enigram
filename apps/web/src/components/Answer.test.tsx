@@ -1,6 +1,9 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import type { QueryResult } from '../api'
+import { mockFetch } from '../test/mockFetch'
 import Answer, { withMarks } from './Answer'
 
 function result(answer: string): QueryResult {
@@ -104,5 +107,73 @@ describe('withMarks', () => {
 
     expect(withMarks(answer, ['verified'])).toBe(answer)
     expect(withMarks(answer, ['verified', null, 'verified'])).toBe(answer)
+  })
+})
+
+describe('code citations', () => {
+  const FILE = 'src/app/[id]/route.ts'
+  const answer = {
+    ...result(`One line checks it ${FILE}:7@70ae60dbb609 [code]. The paper agrees [1] [document].`),
+    sources: [
+      {
+        ref: 1,
+        title: 'Paper',
+        section: 'Intro',
+        pages: '',
+        citation: 'paper.pdf',
+        origin: 'document',
+      },
+      {
+        ref: 2,
+        title: FILE,
+        section: '',
+        pages: '',
+        citation: `${FILE}:7-7@70ae60dbb609`,
+        origin: 'code',
+        target: `3:${FILE}#GET`,
+      },
+    ],
+  }
+  const code = {
+    repo: 'org-app',
+    file: FILE,
+    start: 7,
+    end: 7,
+    sha: '70ae60dbb609',
+    lines: [
+      { n: 6, text: '' },
+      { n: 7, text: 'const limit = 10' },
+      { n: 8, text: '// after' },
+    ],
+  }
+  const path = (citation: string) => `GET /api/code?citation=${encodeURIComponent(citation)}`
+
+  it('opens the cited lines from the sentence, marked, with a link to Knowledge', async () => {
+    mockFetch({ [path(`${FILE}:7@70ae60dbb609`)]: { body: code } })
+    render(<Answer result={answer} />, { wrapper: MemoryRouter })
+
+    await userEvent.click(screen.getByRole('button', { name: `${FILE}:7@70ae60dbb609` }))
+
+    const panel = await screen.findByRole('dialog', { name: `${FILE}:7` })
+    expect(await screen.findByText('org-app at commit 70ae60dbb609')).toBeInTheDocument()
+    const cited = panel.querySelectorAll('[data-cited]')
+    expect(cited).toHaveLength(1)
+    expect(cited[0]).toHaveTextContent('7const limit = 10')
+    expect(panel).toHaveTextContent('// after')
+    expect(screen.getByRole('link', { name: 'Open in Knowledge' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/knowledge?repo=3&symbol=${encodeURIComponent(`${FILE}#GET`)}`),
+    )
+  })
+
+  it('opens a code source from the list, not a document, and says why there is no code', async () => {
+    mockFetch({
+      [path(`${FILE}:7-7@70ae60dbb609`)]: { status: 404, body: { detail: 'indexed again' } },
+    })
+    render(<Answer result={answer} />, { wrapper: MemoryRouter })
+
+    expect(screen.queryByRole('button', { name: /Paper/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: `[2] ${FILE}` }))
+    expect(await screen.findByText(/indexed again/)).toBeInTheDocument()
   })
 })

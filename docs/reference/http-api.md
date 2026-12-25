@@ -86,6 +86,7 @@ A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens cou
 | `GET /repos/{id}/symbols/{symbol_id}` | One symbol (`<file>#<qualified_name>`, URL-encoded) with its location, entry points, flow and symbol summaries, steps (direct callees with their summaries and note counts), callers, notes and ✓ (`review`, with `current: false` once the summary changed) |
 | `POST /repos/{id}/symbols/{symbol_id}/review` `{"by"?}` | Mark the summary the Knowledge page shows for the symbol as right (✓): not a note, never cited or shown to agents; a later mark replaces it; 422 without a summary |
 | `DELETE /repos/{id}/symbols/{symbol_id}/review` | Remove the ✓ (204; 404 when there is none; 403 unless the key that set it or a `maintainer`) |
+| `GET /code?citation=` | The lines a code citation of an answer (`path:start-end@sha`) points at, with 20 lines around them; secret files are refused and secret values redacted. 404 when no repository is indexed at that commit any more; 422 when it is not one citation |
 | `GET /targets?q=` | What a note can be about: features (route), symbols, graph entities and documents matching `q`, at most 8 of each, with a short summary |
 
 ## Notes

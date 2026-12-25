@@ -56,7 +56,7 @@ from enigram.application.chat import (
     session_json,
 )
 from enigram.application.chat_memory import update_summary
-from enigram.application.code_agent import answer_with_agent, repo_name
+from enigram.application.code_agent import answer_with_agent, cited_code, repo_name
 from enigram.application.code_browse import (
     features_view,
     review_json,
@@ -1018,6 +1018,16 @@ def create_app(
         await _repo_or_404(ws, repo_id)
         rows = await features_view(ws.code_graph, ws.notes, repo_id, q)
         return {"features": rows[:FEATURE_LIST_MAX], "total": len(rows)}
+
+    @app.get("/code")
+    async def code_of_citation(
+        ws: Viewer, citation: Annotated[str, Query(min_length=1, max_length=1000)]
+    ) -> dict[str, Any]:
+        """The code an answer's `path:start-end@sha` citation points at."""
+        try:
+            return await cited_code(ws.cfg, ws.code_graph, citation)
+        except EnigramError as e:
+            raise _raise_http(e) from e
 
     @app.get("/targets")
     async def targets(

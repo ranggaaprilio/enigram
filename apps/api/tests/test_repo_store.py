@@ -178,3 +178,37 @@ def test_line_count_does_not_read_a_file_over_the_limit(store, monkeypatch):
 
     with pytest.raises(EnigramError, match="larger than 10 bytes"):
         tools.line_count("src/big.ts")
+
+
+def test_read_file_redacts_a_key_that_starts_before_the_window(cfg, tmp_path):
+    kind = "PRIVATE KEY-----"
+    key = [f"-----BEGIN {kind}", "MIIfakeline3", "MIIfakeline4", f"-----END {kind}"]
+    text = "\n".join(["const key = `", *key, "`", "export const limit = 10"]) + "\n"
+    source = git_repo(tmp_path / "keys", {"src/key.ts": text})
+    sha = _sha(source)
+    tools = GitTools(ensure_store(cfg, URL, None, sha, source=f"file://{source}"), sha)
+
+    assert tools.read_file("src/key.ts", 3, 7) == (
+        "3: \n4: \n5: \n6: `\n7: export const limit = 10"  # the numbers stay the file's
+    )
+    whole = tools.read_file("src/key.ts")
+    assert "2: [REDACTED]\n" in whole and "MII" not in whole
+    assert "MII" not in tools.read_file("src/key.ts", 1, 3)  # and one that ends after it
+
+
+def test_grep_does_not_show_a_secret_that_spans_lines(cfg, tmp_path, monkeypatch):
+    kind = "PRIVATE KEY-----"
+    key = [f"-----BEGIN {kind}", "MIIfakeline3", "MIIfakeline4", f"-----END {kind}"]
+    tree = {
+        "src/kéy:1.ts": "\n".join(["const key = `", *key, "`", "const limit = 'MII'"]) + "\n",
+        "src/login.ts": "const password =\n  'abc123def456ghi'\n",
+    }
+    source = git_repo(tmp_path / "keys", tree)
+    sha = _sha(source)
+    tools = GitTools(ensure_store(cfg, URL, None, sha, source=f"file://{source}"), sha)
+
+    # Lines inside the key are no hits; the numbers of the others stay the file's.
+    assert tools.grep("MII") == "src/kéy:1.ts:7:const limit = 'MII'"
+    assert "abc123def456ghi" not in tools.grep("abc123")
+    monkeypatch.setattr(repo_store, "FILE_MAX_BYTES", 10)
+    assert tools.grep("limit") == "src/kéy:1.ts:7:(not shown: larger than 10 bytes)"

@@ -724,6 +724,19 @@ export const getTree = (repoId: number) => request<{ files: TreeFile[] }>(`/repo
 export const getSymbol = (repoId: number, symbolId: string) =>
   request<SymbolView>(`/repos/${repoId}/symbols/${encodeURIComponent(symbolId)}`)
 
+// GET /code (code_agent.cited_code): the lines a code citation points at and those around them.
+export interface CitedCode {
+  repo: string
+  file: string
+  start: number
+  end: number
+  sha: string
+  lines: { n: number; text: string }[]
+}
+
+export const getCitedCode = (citation: string) =>
+  request<CitedCode>(`/code?citation=${encodeURIComponent(citation)}`)
+
 export const reviewSymbol = (repoId: number, symbolId: string, by: string) =>
   sendJson<Review>(`/repos/${repoId}/symbols/${encodeURIComponent(symbolId)}/review`, { by })
 

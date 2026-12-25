@@ -66,7 +66,7 @@ from enigram.domain.answer import NO_ANSWER_MARKER, QueryResult, Source
 from enigram.domain.budget import BudgetExceeded
 from enigram.domain.citations import check_citations
 from enigram.domain.code import CodeCitation, CodeSymbol, parse_code_citations
-from enigram.domain.errors import EnigramError
+from enigram.domain.errors import EnigramError, NotFound
 from enigram.domain.secrets import redact
 
 log = logging.getLogger(__name__)
@@ -83,6 +83,7 @@ AGENT_MAX_REPOS = 3
 # needs the code around the cited lines (plans/answer-verification.md, V2; tune on the dev split).
 CODE_CONTEXT_LINES = 20
 _NUMBERED_LINE = re.compile(r"\d+: ")
+_CODE_LINE = re.compile(r"(\d+): (.*)", re.DOTALL)
 # One clone or fetch per store at a time in this process: two questions about one repository
 # must not write into the same folder (plans/stateless.md, S4).
 _STORE_LOCKS: dict[Path, asyncio.Lock] = {}
@@ -876,6 +877,43 @@ def _select(
     indexed = ", ".join(sorted(repo_name(r, hosts) for r in repos))
     where = f" ({ref})" if ref else ""
     raise EnigramError(f"{repo}{where} is not indexed; indexed: {indexed}")
+
+
+async def cited_code(
+    cfg: Config,
+    graph_repo: CodeGraphRepository,
+    citation: str,
+    *,
+    open_git: Callable[[Path, str], Any] = GitTools,
+) -> dict[str, Any]:
+    """The lines one `path:start-end@sha` citation of an answer points at, with
+    CODE_CONTEXT_LINES around them, read as the agent reads them: secret files are refused and
+    secret values redacted. Only an indexed commit is read; a very long range is cut."""
+    cited = parse_code_citations(citation)
+    if len(cited) != 1:
+        raise EnigramError("citation must be one path:start-end@sha")
+    c = cited[0]
+    repos = [r for r in await graph_repo.list_repos() if r["indexed_sha"].startswith(c.sha)]
+    if not repos:
+        raise NotFound(
+            f"No repository is indexed at commit {c.sha[:12]}: it was indexed again or removed "
+            "after this answer"
+        )
+    tools = CodeAgentTools(cfg, graph_repo, repos, open_git=open_git)
+    for r in repos:
+        await tools.ensure_git(r)
+    text = await asyncio.to_thread(tools.source_text, citation)
+    if text is None:
+        raise NotFound(f"{c.file} cannot be read at commit {c.sha[:12]}")
+    numbered = [m for line in text.split("\n")[1:] if (m := _CODE_LINE.fullmatch(line))]
+    return {
+        "repo": tools.names[repos[0]["id"]],
+        "file": c.file,
+        "start": c.start,
+        "end": c.end,
+        "sha": c.sha,
+        "lines": [{"n": int(m[1]), "text": m[2]} for m in numbered],
+    }
 
 
 async def answer_with_agent(

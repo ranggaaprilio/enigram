@@ -1653,3 +1653,12 @@ def test_shutdown_grace_must_not_be_negative(clean_env, monkeypatch):
     monkeypatch.setenv("SHUTDOWN_GRACE_SECS", "-1")
     with pytest.raises(EnigramError, match="SHUTDOWN_GRACE_SECS must be 0 or more"):
         Config.from_env(clean_env)
+
+
+def test_code_of_a_citation_maps_errors(notes_env):
+    client, _, _, _, _ = notes_env
+    web = _bearer(WEB_KEY)
+    assert client.get("/code", params={"citation": "x.ts:1-2@abcdef0"}).status_code == 401
+    unknown = client.get("/code", params={"citation": "x.ts:1-2@0000000"}, headers=web)
+    assert unknown.status_code == 404 and "indexed again" in unknown.json()["detail"]
+    assert client.get("/code", params={"citation": "x.ts"}, headers=web).status_code == 422

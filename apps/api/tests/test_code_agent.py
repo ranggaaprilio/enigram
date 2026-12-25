@@ -20,6 +20,7 @@ from enigram.application.code_agent import (
     TOOLS,
     CodeAgentTools,
     answer_with_agent,
+    cited_code,
     system_prompt,
 )
 from enigram.application.code_embeddings import embed_repo
@@ -28,7 +29,7 @@ from enigram.application.code_summary import TRUNCATED
 from enigram.application.ports import ParsedGraph
 from enigram.application.repo_store import store_path
 from enigram.domain.code import CodeEdge, CodeEntrypoint, FlowSummary
-from enigram.domain.errors import EnigramError
+from enigram.domain.errors import EnigramError, NotFound
 
 URL = "https://github.com/org/app"
 CONTROLLER = "src/app.controller.ts#AppController.find"
@@ -1171,3 +1172,30 @@ async def test_the_agent_route_offers_search_terms_only_with_a_glossary(cfg, gra
     await answer_with_agent(cfg, chat, graph, "Who?", docs=_refund_docs())
     assert "search_terms" not in [t["function"]["name"] for t in chat.calls[0]["tools"]]
     assert "search_terms" not in chat.calls[0]["messages"][0]["content"]
+
+
+async def test_cited_code_returns_the_cited_lines_with_their_surroundings(cfg, graph):
+    source = "\n".join(f"line: {n}" if n != 9 else "" for n in range(1, 60))
+    git = FakeGit(files={"src/app.controller.ts": source})
+
+    code = await cited_code(cfg, graph, f"src/app.controller.ts:7-17@{SHA[:12]}", open_git=git)
+
+    assert (code["repo"], code["file"]) == ("org-app", "src/app.controller.ts")
+    assert (code["start"], code["end"], code["sha"]) == (7, 17, SHA[:12])
+    assert code["lines"][6] == {"n": 7, "text": "line: 7"}
+    assert code["lines"][8] == {"n": 9, "text": ""}
+    assert git.opened[0][1] == SHA  # the indexed commit
+
+
+@pytest.mark.parametrize(
+    ("citation", "error", "match"),
+    [
+        ("src/app.controller.ts", EnigramError, "one path"),
+        (f"src/a.ts:1@{SHA[:12]} src/b.ts:2@{SHA[:12]}", EnigramError, "one path"),
+        ("src/app.controller.ts:7-17@0000000000ff", NotFound, "indexed again"),
+        (f"src/gone.ts:1-2@{SHA[:12]}", NotFound, "cannot be read"),
+    ],
+)
+async def test_cited_code_says_why_there_is_none(cfg, graph, citation, error, match):
+    with pytest.raises(error, match=match):
+        await cited_code(cfg, graph, citation, open_git=FakeGit())
