@@ -410,10 +410,22 @@ export function setWorkspace(name: string | null) {
   workspace = name
 }
 
+// Told when the API answers 401 to any call: the session ended, or there is none.
+let signedOut: (() => void) | null = null
+
+export function onSignedOut(handler: (() => void) | null) {
+  signedOut = handler
+}
+
+function failed(res: Response, body: unknown): ApiError {
+  if (res.status === 401) signedOut?.()
+  return new ApiError(res.status, errorMessage(res, body))
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, withHeaders(init, workspace))
   const body: unknown = await res.json().catch(() => null)
-  if (!res.ok) throw new ApiError(res.status, errorMessage(res, body))
+  if (!res.ok) throw failed(res, body)
   return body as T
 }
 
@@ -1052,7 +1064,7 @@ export async function sendChatMessage(
   )
   if (!res.ok || !res.body) {
     const body: unknown = await res.json().catch(() => null)
-    throw new ApiError(res.status, errorMessage(res, body))
+    throw failed(res, body)
   }
   const reader = res.body.getReader()
   const decoder = new TextDecoder()

@@ -144,7 +144,7 @@ export default function Memory() {
           </NativeSelect>
         )}
       </div>
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={rows === null}>{error}</ErrorAlert>}
       {waiting ? (
         <p className={muted}>
           Type what an agent would search for: memories are ranked by meaning, as search_memory

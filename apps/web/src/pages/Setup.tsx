@@ -164,6 +164,11 @@ function Webhooks({ base }: { base: string }) {
     void load()
   }, [load])
 
+  function retry() {
+    setError(null)
+    void load()
+  }
+
   async function rotate(repo: RepoRow) {
     if (busy.current) return
     busy.current = true
@@ -184,7 +189,10 @@ function Webhooks({ base }: { base: string }) {
       title="Webhooks"
       hint="A push to a repository's branch re-indexes it at once instead of at the next poll. Each repository has its own secret."
     >
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && (
+        // Not the whole page: a secret above is shown only once.
+        <ErrorAlert retry={repos === null && retry}>{error}</ErrorAlert>
+      )}
       {made && (
         <div
           role="status"
@@ -275,11 +283,14 @@ function ServerSettings() {
   const [rows, setRows] = useState<SetupRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null)
     getSetup()
       .then((s) => setRows(s.settings))
       .catch((e) => setError(messageOf(e)))
   }, [])
+
+  useEffect(load, [load])
 
   const groups = [...new Set((rows ?? []).map((r) => r.group))]
   return (
@@ -287,7 +298,7 @@ function ServerSettings() {
       title="Server settings"
       hint="Read from the server's .env when the API starts. To change one, edit .env and restart the API and the worker. Secrets are never shown."
     >
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={load}>{error}</ErrorAlert>}
       {rows === null && !error && <Loading rows={4} />}
       {groups.map((group) => (
         <div key={group} className="flex flex-col gap-2">

@@ -42,7 +42,9 @@ Vercel dashboard), not a landing page. Decided 2026-11-08.
   the right.
 - **Loading** (`Loading`): skeleton rows where the content will come, never a bare "Loading…".
 - **Empty** (`Empty`): what is missing and, when there is one, the next step as a button.
-- **Errors** (`ErrorAlert`) stay where they happened, next to what failed.
+- **Errors** (`ErrorAlert`) stay where they happened, next to what failed, with *Retry* when
+  the page's data did not load. A page that breaks keeps the sidebar and offers a reload
+  (`ErrorBoundary`); a session that ended leads to sign-in from any page.
 - **Go anywhere** (U3): ⌘K / Ctrl+K, or *Search* in the top bar, opens the command palette:
   pages, other workspaces, and the code, entities and documents (`GET /targets`).
 - **Numbers** (Dashboard, D2): a tile is a label, one number and a line of context, and links to

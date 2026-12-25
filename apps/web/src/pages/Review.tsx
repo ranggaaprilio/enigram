@@ -137,7 +137,7 @@ export default function Review() {
           </Button>
         ))}
       </div>
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={items === null}>{error}</ErrorAlert>}
       {picked.size > 0 && (
         <div
           role="group"

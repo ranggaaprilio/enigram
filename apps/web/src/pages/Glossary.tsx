@@ -123,7 +123,7 @@ export default function Glossary() {
           }}
         />
       )}
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={rows === null}>{error}</ErrorAlert>}
       {rows === null ? (
         !error && <Loading rows={4} />
       ) : rows.length === 0 ? (

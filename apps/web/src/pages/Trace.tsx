@@ -67,7 +67,7 @@ export function TraceList() {
           </Button>
         }
       />
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={rows === null}>{error}</ErrorAlert>}
       {rows && rows.length === 0 && (
         <Empty
           action={
@@ -272,7 +272,7 @@ export function TraceDetail() {
       </section>
     )
   }
-  if (error) return <ErrorAlert>{error}</ErrorAlert>
+  if (error) return <ErrorAlert retry>{error}</ErrorAlert>
   if (!record) return <Loading rows={6} />
 
   const result = record.result

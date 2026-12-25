@@ -250,6 +250,10 @@ export default function Code({ embedded = false }: { embedded?: boolean }) {
     )
   }
 
+  // What the URL asks for did not load, and no note is being written.
+  const missing =
+    mode === null && (!repos || !(files ? tree : features) || (symbolId !== null && !view))
+
   return (
     <section>
       {header}
@@ -284,7 +288,7 @@ export default function Code({ embedded = false }: { embedded?: boolean }) {
           </>
         )}
       </div>
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {error && <ErrorAlert retry={missing}>{error}</ErrorAlert>}
       <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-2 lg:sticky lg:top-20">
           <div role="group" aria-label="Browse by" className="flex gap-1 rounded-md bg-card p-1">
