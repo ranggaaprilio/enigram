@@ -49,6 +49,7 @@ from enigram.application.pydantic_loop import run_agent_loop
 from enigram.application.repo_auth import token_for
 from enigram.application.repo_store import GitTools, prepare_store, store_path
 from enigram.application.repo_sync import check_repo_url
+from enigram.application.timings import decision_secs, with_timings
 from enigram.application.verification import PURPOSE as VERIFY_PURPOSE
 from enigram.application.verification import verify_answer
 from enigram.config import Config
@@ -261,14 +262,17 @@ def _doc_label(source: Source | None, chunk_id: str) -> str:
 
 
 class _CountingChat:
-    """Counts model turns; every call goes to the real ChatModel."""
+    """Counts model turns and times the last one; every call goes to the real ChatModel."""
 
     def __init__(self, model: ChatModel) -> None:
-        self.model, self.turns = model, 0
+        self.model, self.turns, self.last_secs = model, 0, 0.0
 
     async def chat(self, *args: Any, **kwargs: Any) -> ChatReply:
         self.turns += 1
-        return await self.model.chat(*args, **kwargs)
+        start = time.perf_counter()
+        reply = await self.model.chat(*args, **kwargs)
+        self.last_secs = time.perf_counter() - start
+        return reply
 
 
 def repo_name(repo: dict[str, Any], hosts: tuple[str, ...]) -> str:
@@ -910,6 +914,7 @@ async def answer_with_agent(
     not evidence for the guard, being an unchecked model text (plans/chat-memory.md, D2).
     `terms` (the workspace's glossary) adds search_terms on the agent route only, which is never
     cached, so no glossary version is in the cache key."""
+    asked = time.perf_counter()
     repos = await graph_repo.list_repos()
     if not repos and docs is None:
         raise EnigramError("No repository indexed; run `enigram repo <url>`")
@@ -981,6 +986,7 @@ async def answer_with_agent(
         max_input_tokens=max_input_tokens,
         summary=summary,
     )
+    loop_secs = time.perf_counter() - start
     # Before the sources are made: a citation that points at nothing must not become one.
     await tools.prepare_cited(loop.reply.text)
     text, invalid = await asyncio.to_thread(
@@ -1016,6 +1022,7 @@ async def answer_with_agent(
         evidence = (
             "Earlier answers in this conversation:\n" + "\n\n".join(earlier) + "\n\n" + evidence
         )
+    unguarded, start = result, time.perf_counter()
     if guard_question and guard_question != question:
         standalone = dataclasses.replace(result, question=guard_question)
         guarded = await guard_abstain(decider, standalone, evidence)
@@ -1023,8 +1030,20 @@ async def answer_with_agent(
         result = dataclasses.replace(guarded, question=question, extra=extra)
     else:
         result = await guard_abstain(decider, result, evidence)
+    guard_secs, verify_secs = decision_secs(unguarded, result, start), None
     if cfg.verify_answers:
+        unverified, start = result, time.perf_counter()
         result = await verify_answer(decider, result, tools.source_text)
+        verify_secs = decision_secs(unverified, result, start)
+    result = with_timings(
+        result,
+        asked,
+        loop=loop_secs,
+        final_turn=counting.last_secs,
+        tool_turns=counting.turns - 1,
+        guard=guard_secs,
+        verify=verify_secs,
+    )
     log.info(
         "[agent] enigram: %d tool calls, %d in / %d out tokens%s",
         loop.calls,

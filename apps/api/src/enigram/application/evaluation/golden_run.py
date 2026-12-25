@@ -185,6 +185,7 @@ async def answer_golden(
                 entities=[asdict(e) for e in result.entities],
                 relations=[asdict(r) for r in result.relations],
                 query_secs=result.query_secs,
+                timings=result.extra.get("timings"),
                 tokens_in=result.tokens_in,
                 tokens_out=result.tokens_out,
                 tool_calls=result.extra.get("tool_calls"),

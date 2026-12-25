@@ -7,6 +7,7 @@ import asyncio
 import dataclasses
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,7 @@ from enigram.application.code_query import ROUTE
 from enigram.application.decisions import decide
 from enigram.application.decisions import question as decision_question
 from enigram.application.ports import DecisionProvider
+from enigram.application.timings import with_timings
 from enigram.domain.answer import QueryResult
 from enigram.domain.budget import BudgetExceeded
 from enigram.domain.code import IDENTIFIER
@@ -156,6 +158,7 @@ async def answer_routed(
     the documents and routes by the rules alone (no choice is asked)."""
     if scope not in SCOPES:
         raise EnigramError(f"scope must be one of {SCOPES}, got {scope!r}")
+    asked = time.perf_counter()
     scope = resolve_scope(scope, repo)
     trace: list[dict[str, Any]] = []
     if scope == "docs":
@@ -169,6 +172,7 @@ async def answer_routed(
     else:  # nothing indexed for the code agent
         decision = await route_question(question, decider=None, sources="", trace=trace)
         decision = dataclasses.replace(decision, targets=("docs",))
+    route_secs = time.perf_counter() - asked if trace else None  # null: the rules decided alone
     log.info("[route] %s -> %s (%s)", decision.route, "+".join(decision.targets), decision.method)
     if decision.targets == ("code",):
         result = await ask_code()
@@ -181,7 +185,7 @@ async def answer_routed(
         "route": dataclasses.asdict(decision),
         "decisions": [*trace, *(result.extra.get("decisions") or [])],
     }
-    return dataclasses.replace(result, extra=extra)
+    return with_timings(dataclasses.replace(result, extra=extra), asked, route=route_secs)
 
 
 async def _both(
@@ -224,16 +228,22 @@ def _decisions(*parts: QueryResult) -> list[dict[str, Any]]:
     return [d for part in parts for d in part.extra.get("decisions") or []]
 
 
+def _total(timings: dict[str, Any]) -> float:
+    return timings.get("total") or 0.0
+
+
 def merge_results(question: str, code: QueryResult, docs: QueryResult) -> QueryResult:
     """One answer from both parts: a part that found nothing is kept aside in `route_other`
     (its tokens and decisions still count); two found parts are joined under headings, the
     document refs (sources and chunks) renumbered after the code's, the cited notes of both
     kept and each part's abstain guard under extra["guards"]. Both parts were origin-tagged and
-    abstain-guarded already."""
+    abstain-guarded already. They ran at once, so the timings are the slower part's."""
     tokens_in, tokens_out = code.tokens_in + docs.tokens_in, code.tokens_out + docs.tokens_out
+    timings = max((p.extra.get("timings") or {} for p in (code, docs)), key=_total)
     if not (code.found and docs.found):
         kept, other = (docs, code) if docs.found else (code, docs)
         extra = {**kept.extra, "route_other": _other(other), "decisions": _decisions(code, docs)}
+        extra["timings"] = timings
         return dataclasses.replace(kept, tokens_in=tokens_in, tokens_out=tokens_out, extra=extra)
     k = len(code.sources)
     answer = (
@@ -269,5 +279,6 @@ def merge_results(question: str, code: QueryResult, docs: QueryResult) -> QueryR
             },
             "parts": {"code": code.mode, "docs": docs.mode},
             "decisions": _decisions(code, docs),
+            "timings": timings,
         },
     )

@@ -154,6 +154,30 @@ describe('Trace', () => {
     expect(screen.getByText('Sources (1)')).toBeInTheDocument()
   })
 
+  it('shows where the time went, without the stages that did not run', async () => {
+    const timings = {
+      total: 9.12,
+      rewrite: null,
+      route: null,
+      documents: null,
+      loop: 7.9,
+      guard: 0.81,
+      verify: null,
+      final_turn: 3.1,
+      tool_turns: 2,
+    }
+    const timed = { ...record.result!, extra: { timings } }
+    mockFetch({ 'GET /api/queries/23': { body: { ...record, result: timed } } })
+
+    renderAt('/trace/23')
+
+    expect(
+      await screen.findByText(
+        'total 9.1 s: agent loop 7.9 s (2 tool turns, final turn 3.1 s) · guard 0.8 s',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('keeps the empty sections of a documents answer, which searched and found nothing', async () => {
     const empty = { ...record.result!, chunks: [], entities: [], relations: [] }
     mockFetch({ 'GET /api/queries/23': { body: { ...record, result: empty } } })

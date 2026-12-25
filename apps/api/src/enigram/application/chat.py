@@ -9,6 +9,7 @@ the owner deletes it, and an admin may delete any. Another person's private sess
 missing (404), as another key's memory does. History is kept until deleted."""
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict
 from typing import Any
@@ -29,6 +30,7 @@ from enigram.application.ports import (
 )
 from enigram.application.querying import PRECEDENCE, answer_question
 from enigram.application.routing import answer_routed
+from enigram.application.timings import with_timings
 from enigram.application.verification import verification_view
 from enigram.config import Config
 from enigram.domain.access import at_least
@@ -466,7 +468,9 @@ async def answer_as(
     agent's loop gets the documents and team notes as tools too. The session's summary of the
     turns before the history goes into the rewrite and to the code agent. The agent route
     may also search the glossary (`terms`)."""
+    asked = time.perf_counter()
     standalone = await standalone_question(model, history, question, summary)
+    rewrite_secs = time.perf_counter() - asked if history or summary else None
 
     async def ask_code(docs: KnowledgeEngine | None = None) -> QueryResult:
         return await answer_with_agent(
@@ -500,15 +504,17 @@ async def answer_as(
         )
 
     if agent.route == "code":
-        return await ask_code()
-    if agent.route == "agent":
-        return await ask_code(await engine())
-    return await answer_routed(
-        standalone,
-        scope="auto",
-        repo=None,
-        decider=decider,
-        repo_names=repo_names,
-        ask_code=ask_code,
-        ask_docs=ask_docs,
-    )
+        result = await ask_code()
+    elif agent.route == "agent":
+        result = await ask_code(await engine())
+    else:
+        result = await answer_routed(
+            standalone,
+            scope="auto",
+            repo=None,
+            decider=decider,
+            repo_names=repo_names,
+            ask_code=ask_code,
+            ask_docs=ask_docs,
+        )
+    return with_timings(result, asked, rewrite=rewrite_secs)

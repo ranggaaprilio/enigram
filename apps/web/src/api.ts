@@ -91,6 +91,20 @@ export interface AgentStep {
   chars: number
 }
 
+// Seconds of the whole answer and of each stage, null for a stage that called no model
+// (application/timings.py). `final_turn` is the last model call of `loop`.
+export interface Timings {
+  total: number
+  rewrite: number | null
+  route: number | null
+  documents: number | null
+  loop: number | null
+  guard: number | null
+  verify: number | null
+  final_turn: number | null
+  tool_turns: number | null
+}
+
 export interface QueryResult {
   question: string
   answer: string
@@ -102,7 +116,7 @@ export interface QueryResult {
   query_secs: number
   // 'auto': the router merged a code answer and a documents answer.
   mode: Mode | 'enigram-agent' | 'auto'
-  extra?: { route?: RouteDecision; trace?: AgentStep[] }
+  extra?: { route?: RouteDecision; trace?: AgentStep[]; timings?: Timings }
   verification?: VerificationView | null
 }
 
