@@ -3,10 +3,12 @@
 import dataclasses
 import logging
 import re
+import time
 
 from enigram.application.abstain import guard_abstain
 from enigram.application.annotations import attach_notes, notes_prompt
 from enigram.application.ports import AnnotationRepository, DecisionProvider, KnowledgeEngine
+from enigram.application.timings import decision_secs, with_timings
 from enigram.application.verification import SourceText, verify_answer
 from enigram.domain.annotation import (
     NOTE_CITATION,
@@ -89,12 +91,15 @@ async def answer_question(
     (recorded in extra["verification"] only)."""
     if mode not in QUERY_MODES:
         raise EnigramError(f"mode must be one of {QUERY_MODES}, got {mode!r}")
+    asked = time.perf_counter()
     # The inline-citation and no-answer rules are always on.
     instructions = " ".join(p for p in (user_prompt, INLINE_CITATION_RULE, NO_ANSWER_RULE) if p)
     found = await notes.search_text(question, DOC_NOTE_KINDS) if notes else []
     if found:
         instructions += "\n" + notes_prompt(found)
+    start = time.perf_counter()
     result = await engine.query(question, mode, instructions)
+    engine_secs = time.perf_counter() - start
     shown = {n.id: n for n in found}
     # No repository on this path: an inline code citation cannot be checked, only recorded.
     answer, invalid = check_citations(
@@ -111,9 +116,16 @@ async def answer_question(
         extra = [note_source(start + k, n) for k, n in enumerate(cited.values())]
         result = dataclasses.replace(result, sources=[*result.sources, *extra])
     result = attach_notes(result, cited)
+    unguarded, start = result, time.perf_counter()
     result = await guard_abstain(decider, result, _evidence(result, found))
+    guard_secs, verify_secs = decision_secs(unguarded, result, start), None
     if verify:
+        unverified, start = result, time.perf_counter()
         result = await verify_answer(decider, result, _source_text(result, shown))
+        verify_secs = decision_secs(unverified, result, start)
+    result = with_timings(
+        result, asked, documents=engine_secs, guard=guard_secs, verify=verify_secs
+    )
     log.info(
         "[query] %s: %d sources, %d chunks (%.1fs)",
         mode,

@@ -28,6 +28,7 @@ import {
   type QuerySummary,
   type RouteDecision,
   type Source,
+  type Timings,
 } from '../api'
 import Answer from '../components/Answer'
 import { formatSecs, formatTime, modeLabel } from '../format'
@@ -202,6 +203,25 @@ function AgentSteps({ steps }: { steps: AgentStep[] }) {
   )
 }
 
+const STAGES = [
+  ['rewrite', 'rewrite'],
+  ['route', 'route'],
+  ['documents', 'documents'],
+  ['loop', 'agent loop'],
+  ['guard', 'guard'],
+  ['verify', 'verify'],
+] as const
+
+// "total 9.1 s: agent loop 7.9 s (2 tool turns, final turn 3.1 s) · guard 0.8 s"
+function timingsText(t: Timings): string {
+  const stages = STAGES.filter(([key]) => t[key] !== null).map(([key, label]) => {
+    const turns = `${t.tool_turns} tool ${t.tool_turns === 1 ? 'turn' : 'turns'}`
+    const inside = key === 'loop' ? ` (${turns}, final turn ${formatSecs(t.final_turn)})` : ''
+    return `${label} ${formatSecs(t[key])}${inside}`
+  })
+  return `total ${formatSecs(t.total)}${stages.length ? `: ${stages.join(' · ')}` : ''}`
+}
+
 function RouteLine({ route }: { route: RouteDecision }) {
   const rules = route.rules.length ? `: ${route.rules.join(', ')}` : ''
   return (
@@ -269,6 +289,7 @@ export function TraceDetail() {
           {formatSecs(record.query_secs)} · {record.source}
         </span>
         {result?.extra?.route && <RouteLine route={result.extra.route} />}
+        {result?.extra?.timings && <span>{timingsText(result.extra.timings)}</span>}
       </div>
       {record.error && <ErrorAlert>{record.error}</ErrorAlert>}
       {result && (
