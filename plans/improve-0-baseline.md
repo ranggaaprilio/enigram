@@ -87,10 +87,6 @@ Aturan untuk semua langkah (berlaku juga di M1-M5):
 
 ### Toleransi gerbang
 
-Diisi setelah kedua run selesai. Gerbang di M1 dan M4 yang berbunyi "sama dengan baseline" atau
-"tidak turun dari baseline" dibaca: selisihnya terhadap run A tidak melebihi selisih run A
-lawan run B di tabel ini.
-
 Diukur 2026-12-26 pada `fc8a6a9`, `VERIFY_ANSWERS=off`, cache dikosongkan sebelum tiap run:
 
 | Ukuran (A → B) | `dev` (11) | umami (43) |
@@ -105,14 +101,14 @@ Diukur 2026-12-26 pada `fc8a6a9`, `VERIFY_ANSWERS=off`, cache dikosongkan sebelu
 | Token | 340 ribu → 193 ribu | 1,08 juta → 1,23 juta |
 
 **Batas seperlima terlampaui** (9 dari 11 dan 38 dari 43), jadi gerbang "sitasi sama dengan
-baseline" tidak bisa dipakai. Keputusan owner dibutuhkan sebelum M1 memakainya.
+baseline" tidak bisa dipakai.
 
 Selisih "bukti dikutip" yang hanya 0,012 juga menyesatkan sebagai toleransi: nilainya berubah
 pada 10 dari 43 pertanyaan, naik dan turun hampir saling meniadakan. Galat baku selisih
 berpasangannya sekitar 0,06, jadi perubahan di bawah kira-kira 0,12 pada satu run belum bisa
 dibedakan dari kebetulan.
 
-Usulan pengganti (belum diputuskan):
+Gerbang pengganti (disetujui owner 2026-12-26):
 
 - M1: status abstain sama untuk 11 pertanyaan `dev`, dan semua sitasi valid
   (`enigram golden citations`).
