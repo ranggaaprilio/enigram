@@ -17,10 +17,10 @@ tanpa membaca dokumentasi.
 Tidak ada langkah di sini yang isinya bergantung pada M1, tetapi beberapa berbagi file dengan
 langkah web M1, jadi jangan dikerjakan pada waktu yang sama:
 
-- 2.1 dan 2.3 mengubah `Chat.tsx` dan `components/Answer.tsx`, seperti 1.4 dan 1.8.
+- 2.1 dan 2.3 mengubah `Chat.tsx` dan `components/Answer.tsx`, seperti 1.3 dan 1.8.
 - 2.4 mengubah `App.tsx`, seperti 1.9.
 
-2.1 paling baik dikerjakan sebelum 1.4 dimulai: PM di sesi dev-team memintanya lebih awal
+2.1 paling baik dikerjakan segera setelah 1.8 merge: PM di sesi dev-team memintanya lebih awal
 karena ini satu-satunya sumber sinyal dari pengguna. 2.5 hanya menyentuh backend dan bebas.
 
 Tes PG di milestone ini butuh `ENIGRAM_TEST_PG_DSN` (lihat aturan di `improve-0-baseline.md`).

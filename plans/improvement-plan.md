@@ -21,7 +21,7 @@ milestone yang berlaku** (ukuran dan urutan di sana sudah dikoreksi setelah sesi
 | Milestone | File | Isi | Langkah asal | Status |
 |---|---|---|---|---|
 | M0 | `improve-0-baseline.md` | Tes flaky, baseline dua run, smoke test | baru | **Disetujui**, dikerjakan pertama |
-| M1 | `improve-1-chat-speed-trust.md` | Waktu per tahap, spike dan streaming, sitasi yang bisa diklik | P0-P4 | **Disetujui**, setelah M0 |
+| M1 | `improve-1-chat-speed-trust.md` | Waktu per tahap, Stop, sitasi yang bisa diklik | P0-P4 | **Disetujui**, setelah M0 |
 | M2 | `improve-2-onboarding-feedback.md` | Umpan balik, first-run, status index, job diulang | P5-P8 | Daftar, belum dijadwalkan |
 | M3 | `improve-3-agent-surfaces.md` | Kode error, tool MCP, query graph, index commit lama, sidik jari graph, ekspor, audit, wiki, PR | P9-P12 | **3.8, 3.1, 3.11, 3.9, 3.10 dikerjakan**; sisanya daftar |
 | M4 | `improve-4-experiments.md` | Jalur cepat, cache, konkurensi index | P13-P15 | Daftar; hanya kalau angka mendukung |
@@ -38,10 +38,9 @@ Yang berubah 2026-12-26, setelah peninjauan rencana (disetujui owner kecuali sat
   diganti (disetujui owner 2026-12-26, lihat 0.2).
 - **M0 dikecilkan** jadi 0.1, 0.2 dan 0.4. Angka sidecar (dulu 0.3) pindah ke 5.0, dan sidik
   jari graph (dulu 0.5) pindah ke 3.11, masing-masing di samping pemakainya.
-- **M1 diurutkan ulang**: 1.1 → gerbang → 1.10 (spike streaming) → 1.2 → 1.3 → 1.4. Gerbang
-  setelah 1.1 memeriksa apakah giliran akhir cukup lama untuk membuat streaming sepadan. 1.8
-  (sitasi yang bisa diklik) naik ke depan di sisi web. 1.5 dihapus; 1.6 dan 1.7 keluar dari
-  jalur kritis.
+- **M1 diurutkan ulang**: 1.1 → 1.3 → 1.8 → 1.9. Gerbang setelah 1.1 menunjukkan giliran akhir
+  hanya 1,1 detik (16% dari total), jadi owner membatalkan streaming teks; 1.3 tinggal Stop dan
+  keepalive.
 - **5.5 dilepas dari 5.2**: PHP penuh memakai adapter entry point tulisan tangan dan tidak
   menunggu mesin resep.
 - **Koreksi kecil**: 1.2 menyebut tiga pilihan (A, B, C), bukan dua; gerbang sidik jari di 4.3
