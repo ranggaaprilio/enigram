@@ -30,7 +30,7 @@ from enigram.application.repo_sync import (
 )
 from enigram.config import Config
 from enigram.domain.errors import EnigramError
-from enigram.domain.secrets import is_secret_path, redact, redact_lines
+from enigram.domain.secrets import is_secret_path, redact_lines
 
 CLONE_FILTER = "blob:none"
 GIT_READ_TIMEOUT_SECS = 60
@@ -230,26 +230,52 @@ class GitTools:
     def grep(self, pattern: str, glob: str | None = None) -> str:
         """`git grep -P` at the commit (Perl regex, the syntax Python's `re` accepts); `glob` is
         matched with fnmatch on the repository path, as agent+repo does (`*.ts` matches files in
-        every folder). Downloads the commit's blobs once on a partial clone."""
+        every folder). Downloads the commit's blobs once on a partial clone. A hit shows its line
+        from the file redacted as a whole: a private key is not recognised in one line of it."""
         try:
             re.compile(pattern)
         except (re.error, TypeError) as e:
             return f"invalid regular expression: {e}"
-        args = ["grep", "-n", "-I", "-P", f"--max-count={GREP_MAX_HITS}", "-e", pattern, self.sha]
+        args = [
+            "grep",
+            "-n",
+            "-z",
+            "-I",
+            "-P",
+            f"--max-count={GREP_MAX_HITS}",
+            "-e",
+            pattern,
+            self.sha,
+        ]
         done = self._git(*args, check=False)
         if done.returncode not in (0, 1):  # 1: no match
             lines = done.stderr.decode(errors="replace").strip().splitlines()
             return f"grep failed: {lines[-1] if lines else done.returncode}"
         hits: list[str] = []
         prefix = f"{self.sha}:"
-        for raw in done.stdout.decode("utf-8", errors="replace").splitlines():
-            rel, _, rest = raw.removeprefix(prefix).partition(":")
-            n, _, line = rest.partition(":")
-            if is_secret_path(rel) or any(p in SKIP_DIRS for p in rel.split("/")):
+        files: dict[str, list[str] | None] = {}  # path -> its redacted lines, None: too large
+        # -z: "<sha>:<path>\0<line number>\0<line>", with the path as it is (not quoted).
+        for raw in done.stdout.decode("utf-8", errors="replace").split("\n"):
+            rel, _, rest = raw.removeprefix(prefix).partition("\0")
+            n, _, line = rest.partition("\0")
+            if not n or is_secret_path(rel) or any(p in SKIP_DIRS for p in rel.split("/")):
                 continue
             if glob and not fnmatch.fnmatch(rel, glob.lstrip("/")):
                 continue
-            hits.append(f"{rel}:{n}:{redact(line.strip())[0][:GREP_MAX_LINE_CHARS]}")
+            if rel not in files:
+                blob = self._git("cat-file", "blob", f"{self.sha}:{rel}").stdout
+                whole = blob.decode("utf-8", errors="replace")
+                files[rel] = (
+                    redact_lines(whole).split("\n") if len(blob) <= FILE_MAX_BYTES else None
+                )
+            lines = files[rel]
+            if lines is None:
+                shown = f"(not shown: larger than {FILE_MAX_BYTES} bytes)"
+            else:
+                shown = lines[int(n) - 1].strip()
+                if line.strip() and not shown:
+                    continue  # inside a redacted value
+            hits.append(f"{rel}:{n}:{shown[:GREP_MAX_LINE_CHARS]}")
             if len(hits) >= GREP_MAX_HITS:
                 return "\n".join(hits) + f"\n… stopped at {GREP_MAX_HITS} hits"
         return "\n".join(hits) or "no matches"
