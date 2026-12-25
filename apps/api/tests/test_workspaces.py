@@ -266,3 +266,32 @@ def test_webhook_for_an_unknown_repository_is_404(ws_env, monkeypatch, found):
 
     assert response.status_code == 404
     assert store.jobs == [] and "ghost" not in store.scoped
+
+
+def test_the_glossary_is_opened_once_per_workspace(pg_cfg, monkeypatch):
+    """new_terms runs its schema's DDL: at the workspace's first use, not on every request."""
+    from code_fakes import FakeTerms
+
+    opened = []
+
+    def deps_for(c):
+        deps = _deps(c, store, [])
+
+        async def new_terms(s):
+            opened.append(c.workspace)
+            return FakeTerms()
+
+        deps.new_terms = new_terms
+        return deps
+
+    store = FakeJobStore()
+    monkeypatch.setattr(lightrag_engine, "build_rag", lambda cfg, **kw: FakeRag())
+    with TestClient(api.create_app(pg_cfg, deps_for(pg_cfg), deps_for=deps_for)) as client:
+        client.post("/workspaces", json={"name": "ws-a"})
+        other = {"X-Enigram-Workspace": "ws-a"}
+        term = client.post("/terms", json={"name": "Quota", "description": "x"}, headers=other)
+        assert term.status_code == 201
+        for _ in range(3):
+            assert client.get("/terms").json() == []
+            assert [t["name"] for t in client.get("/terms", headers=other).json()] == ["Quota"]
+    assert opened == ["default", "ws-a"]
