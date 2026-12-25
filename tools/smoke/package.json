@@ -1,0 +1,17 @@
+{
+  "name": "enigram-smoke",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "description": "Browser smoke test: ask one question in Chat of a running stack",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "chat": "node chat.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

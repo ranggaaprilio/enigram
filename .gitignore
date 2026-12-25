@@ -9,6 +9,7 @@ apps/web/node_modules/
 apps/web/dist/
 .claude/PRPs
 tools/ts-graph/node_modules/
+tools/smoke/node_modules/
 *.tsbuildinfo
 website/node_modules/
 website/build/

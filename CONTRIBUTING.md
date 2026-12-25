@@ -64,6 +64,7 @@ npm --prefix apps/web test && npm --prefix apps/web run build
 
 The same as `make lint test web-build`. CI runs these checks on every pull request, plus the
 Postgres tests (`-m postgres`), the `tools/ts-graph` tests and both Docker image builds.
+`tools/smoke` asks one question in a real browser against a running stack; it is not in CI.
 
 Run the slower integration tests when your change touches parsing or the LLM path:
 `uv run pytest` (needs the Docling models and, for the `live` tests, both API keys; they spend tokens).
