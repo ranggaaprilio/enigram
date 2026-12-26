@@ -36,6 +36,7 @@ from enigram.application.annotations import (
     create_annotation,
     delete_annotation,
 )
+from enigram.application.audit import record
 from enigram.application.budget import daily_exhausted, query_allowance
 from enigram.application.chat import (
     STOPPED,
@@ -495,6 +496,13 @@ def _actor(request: Request) -> str:
     return _key_name(request) or "anonymous"
 
 
+async def _audit(
+    request: Request, ws: Workspace, action: str, target: object, **details: Any
+) -> None:
+    name, actor = ws.cfg.workspace, _actor(request)
+    await record(request.app.state.audit, name, actor, action, str(target), **details)
+
+
 def _note_json(note: Annotation, *, summary: bool = True) -> dict[str, Any]:
     """`summary=False` drops `summary_text` (the Code page re-check reads it; lists do not)."""
     data = asdict(note)
@@ -641,12 +649,14 @@ def create_app(
                 # Only the registry: every route reads its workspace's adapters from it.
                 app.state.workspaces = workspaces
                 app.state.principals = await deps.new_principals(store)
+                app.state.audit = await deps.new_audit(store)
                 app.state.identity = deps.identity_provider()
                 app.state.chat_turns = set()  # chat answers still running (POST .../messages)
                 app.state.chat_asking = {}  # session id -> its turns that .../stop may cancel
                 if cfg.api_keys:
                     names = [w["name"] for w in await workspaces.list()]
-                    await import_env_keys(app.state.principals, cfg, names)
+                    for name in await import_env_keys(app.state.principals, cfg, names):
+                        await record(app.state.audit, None, "server", "key.import", name)
                 # A mounted app's own lifespan never runs, so the MCP session manager starts here.
                 async with mcp.session_manager.run():
                     yield
@@ -729,10 +739,14 @@ def create_app(
             return _failed("The sign-in does not match this browser; try again")
         try:
             who = await provider.identity(code, verifier, nonce)
+            known = await request.app.state.principals.by_name(who.email)
             principal = await sign_in(request.app.state.principals, cfg, who)
         except EnigramError as e:
             return _failed(str(e))
         assert cfg.oidc is not None
+        if known is None:
+            home, name = cfg.workspace, principal.name
+            await record(request.app.state.audit, home, name, "member.join", name, role="viewer")
         token = await start_session(request.app.state.principals, principal, cfg.oidc.session_days)
         log.info("[api] %s signed in", principal.name)
         response = RedirectResponse(_back(kept.get("next", "/")), status_code=303)
@@ -801,12 +815,13 @@ def create_app(
         log.info(
             "[api] %s: %s invited as %s by %s", ws.cfg.workspace, name, body.role, _actor(request)
         )
+        await _audit(request, ws, "member.invite", name, role=body.role)
         return {"name": name, "role": body.role}
 
     @app.put("/members/{name}")
     async def put_member(request: Request, ws: Admin, name: str, body: MemberRole) -> Any:
         try:
-            await access.change_member(
+            before = await access.change_member(
                 request.app.state.principals, ws.cfg.workspace, name, body.role
             )
         except EnigramError as e:
@@ -814,15 +829,19 @@ def create_app(
         log.info(
             "[api] %s: %s is %s, set by %s", ws.cfg.workspace, name, body.role, _actor(request)
         )
+        await _audit(request, ws, "member.role", name, old=before, role=body.role)
         return {"name": name, "role": body.role}
 
     @app.delete("/members/{name}", status_code=204)
     async def delete_member(request: Request, ws: Admin, name: str) -> None:
         try:
-            await access.change_member(request.app.state.principals, ws.cfg.workspace, name, None)
+            before = await access.change_member(
+                request.app.state.principals, ws.cfg.workspace, name, None
+            )
         except EnigramError as e:
             raise _raise_http(e) from e
         log.info("[api] %s: %s removed by %s", ws.cfg.workspace, name, _actor(request))
+        await _audit(request, ws, "member.remove", name, old=before)
 
     @app.post("/keys", status_code=201)
     async def create_key(request: Request, ws: Admin, body: KeyCreate) -> Any:
@@ -834,6 +853,7 @@ def create_app(
         except EnigramError as e:
             raise _raise_http(e) from e
         log.info("[api] %s: key %s made by %s", ws.cfg.workspace, body.name, _actor(request))
+        await _audit(request, ws, "key.create", body.name, role=body.role)
         return {"name": body.name, "role": body.role, "key": key}
 
     @app.get("/setup")
@@ -854,6 +874,25 @@ def create_app(
         except EnigramError as e:
             raise _raise_http(e) from e
         log.info("[api] %s: key %s revoked by %s", ws.cfg.workspace, name, _actor(request))
+        await _audit(request, ws, "key.revoke", name)
+
+    @app.get("/audit")
+    async def audit_log(
+        request: Request,
+        ws: Admin,
+        before: int | None = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    ) -> list[dict[str, Any]]:
+        """Who changed what in this workspace, newest first; `before` (an id) reads on. An owner
+        also gets the entries about the whole server (`workspace` null)."""
+        principal = _caller(request).principal
+        found = await request.app.state.audit.list(
+            ws.cfg.workspace,
+            server=principal is None or principal.owner,
+            before=before,
+            limit=limit,
+        )
+        return jsonable_encoder([asdict(e) for e in found])
 
     @app.post("/workspaces", status_code=201)
     async def create_workspace(request: Request, body: WorkspaceCreate) -> Any:
@@ -867,10 +906,14 @@ def create_app(
         if row is None:
             raise HTTPException(409, f"Workspace {body.name!r} already exists")
         log.info("[api] workspace %s created by %s", body.name, _actor(request))
+        actor = _actor(request)
+        await record(request.app.state.audit, body.name, actor, "workspace.create", body.name)
         return jsonable_encoder(row)
 
     @app.post("/documents", status_code=202)
-    async def upload_document(ws: Maintainer, file: Annotated[UploadFile, File()]) -> Any:
+    async def upload_document(
+        request: Request, ws: Maintainer, file: Annotated[UploadFile, File()]
+    ) -> Any:
         name = Path(file.filename or "").name
         # The indexer skips hidden files (macOS `._name` metadata) and other suffixes.
         if not name or name.startswith(".") or Path(name).suffix.lower() not in SOURCE_SUFFIXES:
@@ -914,6 +957,7 @@ def create_app(
             await blobs.put(name, tmp)
             job = await store.enqueue("index", {"book": book, "file": name})
         log.info("[api] queued job %d for %s", job.id, book)
+        await _audit(request, ws, "document.upload", book, job=job.id)
         return {"book": book, "status": job.status, "job": asdict(job)}
 
     @app.get("/documents")
@@ -935,6 +979,7 @@ def create_app(
             raise HTTPException(409, f"{book} has a queued or running job; wait for it to finish")
         job = await store.enqueue("delete_document", {"book": book, "api_key": _key_name(request)})
         log.info("[api] queued job %d: delete %s", job.id, book)
+        await _audit(request, ws, "document.delete", book, job=job.id)
         return {"book": book, "status": "deleting", "job": asdict(job)}
 
     async def _reindex_for_schema(ws: Workspace, request: Request) -> list[dict[str, Any]]:
@@ -984,6 +1029,7 @@ def create_app(
                 pass
             await ws.blobs.put(name, tmp)
         log.info("[api] schema file %s uploaded by %s", name, _actor(request))
+        await _audit(request, ws, "schema.upload", name)
         return {"name": name, "sha256": sha, "jobs": await _reindex_for_schema(ws, request)}
 
     @app.get("/schema")
@@ -996,6 +1042,7 @@ def create_app(
             raise HTTPException(404, f"No schema file {name!r}")
         await ws.blobs.delete(name)
         log.info("[api] schema file %s deleted by %s", name, _actor(request))
+        await _audit(request, ws, "schema.delete", name)
         return {"name": name, "jobs": await _reindex_for_schema(ws, request)}
 
     async def _active_index(store: JobRepository, url: str) -> Job | None:
@@ -1037,11 +1084,13 @@ def create_app(
             except EnigramError as e:
                 raise HTTPException(422, str(e)) from e
             log.info("[api] %s stored an access token for %s", actor, body.url)
+            await _audit(request, ws, "repo.token", body.url)
         payload = {"url": body.url, "api_key": _key_name(request)}
         if body.ref:
             payload["ref"] = body.ref
         job = await store.enqueue("index_repo", payload)
         log.info("[api] queued job %d: repository %s", job.id, body.url)
+        await _audit(request, ws, "repo.index", body.url, ref=body.ref, job=job.id)
         return {"repo": body.url, "job": asdict(job)}
 
     async def _repo_or_404(ws: Workspace, repo_id: int) -> dict[str, Any]:
@@ -1088,6 +1137,7 @@ def create_app(
         payload = {"url": url, "ref": body.ref, "snapshot": True, "api_key": _key_name(request)}
         job = await store.enqueue("index_repo", payload)
         log.info("[api] queued job %d: snapshot of %s at %s", job.id, url, body.ref)
+        await _audit(request, ws, "repo.snapshot", url, ref=body.ref, job=job.id)
         return {"repo": url, "job": jsonable_encoder(asdict(job))}
 
     @app.get("/repos/{repo_id}/diff")
@@ -1255,10 +1305,11 @@ def create_app(
     @app.post("/repos/{repo_id}/secret")
     async def rotate_webhook_secret(ws: Admin, request: Request, repo_id: int) -> dict[str, str]:
         """A new webhook secret, returned once; the previous one stops working."""
-        await _current_repo(ws, repo_id)
+        repo = await _current_repo(ws, repo_id)
         secret = secrets.token_hex(32)
         await ws.code_graph.set_webhook_secret(repo_id, secret)
         log.info("[api] webhook secret set for repository %d by %s", repo_id, _actor(request))
+        await _audit(request, ws, "repo.webhook_secret", repo["url"])
         return {"secret": secret}
 
     @app.delete("/repos/{repo_id}", status_code=202)
@@ -1275,6 +1326,7 @@ def create_app(
         }
         job = await store.enqueue("delete_repo", payload)
         log.info("[api] queued job %d: delete repository %d", job.id, repo_id)
+        await _audit(request, ws, "repo.delete", repo["url"], ref=repo["ref"], job=job.id)
         return {"repo": repo_id, "job": jsonable_encoder(asdict(job))}
 
     @app.post("/repos/{repo_id}/webhook")
@@ -1499,6 +1551,7 @@ def create_app(
             await delete_memory(ws.memory, memory_id, _key_name(request), _role(request))
         except EnigramError as e:
             raise _raise_http(e) from e
+        await _audit(request, ws, "memory.delete", memory_id)
         return Response(status_code=204)
 
     @app.post("/memories/{memory_id}/note", status_code=201)
@@ -1598,9 +1651,11 @@ def create_app(
         ws: Contributor, request: Request, annotation_id: int
     ) -> None:
         try:
-            await delete_annotation(ws.notes, annotation_id, _actor(request), _role(request))
+            note = await delete_annotation(ws.notes, annotation_id, _actor(request), _role(request))
         except EnigramError as e:
             raise _raise_http(e) from e
+        about = {"on": note.target_ref, "status": note.status, "author": note.author}
+        await _audit(request, ws, "note.delete", annotation_id, **about)
 
     @app.get("/terms")
     async def list_terms(
@@ -1654,6 +1709,7 @@ def create_app(
             await delete_term(ws.terms, term_id, _actor(request))
         except EnigramError as e:
             raise _raise_http(e) from e
+        await _audit(request, ws, "term.delete", term_id)
 
     @app.get("/jobs")
     async def list_active_jobs(ws: Viewer) -> list[dict[str, Any]]:
@@ -1777,12 +1833,13 @@ def create_app(
         return jsonable_encoder(agent_json(changed.as_agent(), changed))
 
     @app.delete("/chat/agents/{name}", status_code=204)
-    async def delete_chat_agent(ws: Admin, name: str) -> None:
+    async def delete_chat_agent(ws: Admin, request: Request, name: str) -> None:
         """Its sessions move to Auto; their answers keep its name."""
         try:
             await remove_agent(ws.chat, name)
         except EnigramError as e:
             raise _raise_http(e) from e
+        await _audit(request, ws, "agent.delete", name)
 
     @app.get("/chat/sessions")
     async def chat_sessions(ws: Viewer, request: Request) -> list[dict[str, Any]]:
@@ -1972,6 +2029,9 @@ def create_app(
         # The key's name records who edited.
         job = await ws.store.enqueue(kind, {**payload, "api_key": _key_name(request)})
         log.info("[api] queued job %d: %s", job.id, kind)
+        source = payload.get("source") or ", ".join(payload.get("sources", []))
+        target = payload.get("name") or f"{source} -> {payload['target']}"
+        await _audit(request, ws, f"graph.{kind}", target, job=job.id)
         return {"job": asdict(job)}
 
     @app.get("/graph/search")

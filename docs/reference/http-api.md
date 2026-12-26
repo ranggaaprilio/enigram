@@ -164,6 +164,7 @@ A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens cou
 | `DELETE /members/{name}` | Remove a key from the workspace (422 for the last admin) |
 | `POST /keys` `{"name", "role"?}` | A new key, member of this workspace (`viewer` unless set); the key is in this answer only (201) |
 | `DELETE /keys/{name}` | Revoke a key at once (`admin` of every workspace it is in; an owner's key only by an owner) |
+| `GET /audit` `?before&limit` | Who changed what, newest first ([audit log](../self-hosting/access-control.md#audit-log)); an owner also gets the entries about the whole server (`workspace` null) |
 | `GET /setup` | What the API's `.env` sets, one row per variable (group, label, variable, value, set); a secret has no value, only whether it is set (owners only: it is the whole server's) |
 
 ## Sign-in

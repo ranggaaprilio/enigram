@@ -17,6 +17,7 @@ from enigram.domain.annotation import (
     SymbolReview,
 )
 from enigram.domain.answer import ContextChunk, QueryResult, parse_citation
+from enigram.domain.audit import AuditEvent
 from enigram.domain.chat import ChatMessage, ChatSession, CustomAgent
 from enigram.domain.code import (
     IDENTIFIER,
@@ -1100,6 +1101,30 @@ class FakePrincipals:
 
     async def delete_session(self, token_hash):
         self.sessions.pop(token_hash, None)
+
+
+class FakeAuditLog:
+    """AuditLog in memory."""
+
+    def __init__(self):
+        self.events: list[AuditEvent] = []
+
+    async def ensure_schema(self):
+        pass
+
+    async def add(self, workspace, actor, action, target, details):
+        at = datetime(2026, 12, 26, tzinfo=UTC)
+        event = AuditEvent(len(self.events) + 1, workspace, actor, action, target, details, at)
+        self.events.append(event)
+
+    async def list(self, workspace, *, server=False, before=None, limit=100):
+        seen = [
+            e
+            for e in reversed(self.events)
+            if (e.workspace == workspace or (server and e.workspace is None))
+            and (before is None or e.id < before)
+        ]
+        return seen[:limit]
 
 
 class FakeChatStore:

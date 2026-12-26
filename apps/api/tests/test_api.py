@@ -6,6 +6,7 @@ from urllib.parse import quote
 import pytest
 from code_fakes import (
     FakeAnnotations,
+    FakeAuditLog,
     FakeChatStore,
     FakeCodeGraph,
     FakeConflicts,
@@ -70,6 +71,13 @@ def _deps(cfg, store, built):
 
     deps.open_store, deps.new_memory, deps.new_code_graph = open_store, new_memory, new_code_graph
     deps.new_principals = new_principals
+
+    async def new_audit(store):
+        if not hasattr(store, "audit"):
+            store.audit = FakeAuditLog()
+        return store.audit
+
+    deps.new_audit = new_audit
     deps.new_annotations, deps.new_conflicts = new_annotations, new_conflicts
     deps.decider = FakeDecider
     deps.code_embedder = FakeEmbedder
@@ -1050,6 +1058,9 @@ def test_schema_change_queues_an_index_of_every_repository(notes_env):
     assert len(deleted["jobs"]) == 4
 
 
+NOTE_AUDIT = {"on": "target_ref", "status": "status", "author": "author"}
+
+
 def test_delete_annotation_by_author_or_maintainer(notes_env):
     client, store, _, notes, _ = notes_env
     _grant(store, "web", "contributor")
@@ -1068,6 +1079,9 @@ def test_delete_annotation_by_author_or_maintainer(notes_env):
     _grant(store, "web", "maintainer")
     assert client.delete(f"/annotations/{other['id']}", headers=web).status_code == 204
     assert client.get("/annotations", headers=web).json() == []
+    gone = [e for e in store.audit.events if e.action == "note.delete"]  # outlives the note
+    assert [(e.actor, e.target) for e in gone] == [("web", str(n["id"])) for n in (mine, other)]
+    assert gone[1].details == {k: other[v] for k, v in NOTE_AUDIT.items()}
 
 
 def test_private_repo_token_is_stored_sealed_and_never_queued(notes_env, monkeypatch):
@@ -1096,6 +1110,8 @@ def test_private_repo_token_is_stored_sealed_and_never_queued(notes_env, monkeyp
     assert token not in graph.tokens[url]
     (job,) = store.jobs
     assert job.payload == {"url": url, "api_key": "web"} and token not in str(job.payload)
+    assert [e.action for e in store.audit.events[-2:]] == ["repo.token", "repo.index"]
+    assert token not in str(store.audit.events)
 
 
 def test_repos_symbols_secret_and_delete(notes_env):
@@ -1108,6 +1124,9 @@ def test_repos_symbols_secret_and_delete(notes_env):
     secret = client.post("/repos/1/secret", headers=web).json()["secret"]
     assert len(secret) == 64 and client.get("/repos", headers=web).json()[0]["webhook"] is True
     assert client.post("/repos/9/secret", headers=web).status_code == 404
+    event = store.audit.events[-1]
+    assert (event.action, event.target) == ("repo.webhook_secret", repo["url"])
+    assert secret not in str(event)
 
     symbols = client.get("/repos/1/symbols", params={"q": "find"}, headers=web).json()
     assert {s["qualified_name"] for s in symbols} == {"AppController.find", "AppService.find"}
