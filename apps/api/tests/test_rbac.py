@@ -47,6 +47,7 @@ MATRIX = [
     ("GET", "/graph/relations?entity=user", None, "viewer"),
     ("GET", "/targets?q=find", None, "viewer"),
     ("GET", "/review", None, "viewer"),
+    ("GET", "/readiness", None, "viewer"),
     ("GET", "/stats", None, "viewer"),
     ("GET", "/stats/repos", None, "viewer"),
     ("GET", "/stats/repos/1", None, "viewer"),

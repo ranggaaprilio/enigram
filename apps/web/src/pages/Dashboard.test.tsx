@@ -215,21 +215,57 @@ describe('Dashboard', () => {
     expect(screen.queryByText('Key (admins only)')).toBeNull()
   })
 
-  it('points a new workspace to its first step', async () => {
+  describe('first steps', () => {
     const base = stats()
-    renderPage({
-      'GET /api/stats?days=30': {
-        body: {
-          ...base,
-          questions: { ...base.questions, asked: 0, by_day: [] },
-          knowledge: { documents: {}, repos: [] },
+    const unasked = { ...base, questions: { ...base.questions, asked: 0, by_day: [] } }
+    const empty = { ...unasked, knowledge: { documents: {}, repos: [] } }
+    const ready = { ready: false, indexing: 0, asked: false, examples: [] }
+    const show = (body: Stats, readiness: object, role: 'admin' | 'viewer' = 'admin') =>
+      renderPage(
+        {
+          'GET /api/stats?days=30': { body },
+          'GET /api/readiness': { body: { ...ready, ...readiness } },
         },
-      },
+        '/dashboard',
+        (ui) => asRole(role, ui),
+      )
+    const current = async () => {
+      const steps = await screen.findByRole('region', { name: 'First steps' })
+      return within(steps)
+        .getAllByRole('listitem')
+        .find((li) => li.getAttribute('aria-current') === 'step')!
+    }
+
+    it('sends an empty workspace to Pipeline', async () => {
+      show(empty, {})
+      const step = await current()
+      expect(step).toHaveTextContent('Add a source')
+      expect(within(step).getByRole('link')).toHaveAttribute('href', '/pipeline')
+      expect(screen.queryByRole('heading', { name: 'Needs attention' })).toBeNull()
     })
-    expect(
-      await screen.findByRole('link', { name: 'Add documents or a repository' }),
-    ).toHaveAttribute('href', '/pipeline')
-    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+
+    it('tells a viewer who can add a source', async () => {
+      show(empty, {}, 'viewer')
+      expect(await current()).toHaveTextContent('A maintainer of this workspace adds')
+    })
+
+    it('waits while the first source is indexed', async () => {
+      show(empty, { indexing: 1 })
+      expect(await current()).toHaveTextContent('Indexing now')
+    })
+
+    it('leads to Chat once something is indexed', async () => {
+      show(unasked, { ready: true })
+      expect(within(await current()).getByRole('link')).toHaveAttribute('href', '/chat')
+      expect(screen.getByRole('heading', { name: 'Needs attention' })).toBeInTheDocument()
+    })
+
+    it('is gone when questions were asked before, even if not lately', async () => {
+      const fetch = show(unasked, { ready: true, asked: true })
+      await screen.findByRole('heading', { name: 'Needs attention' })
+      expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/readiness')
+      expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
+    })
   })
 
   it('shows an API error where the panels would be', async () => {

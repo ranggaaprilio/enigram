@@ -1,10 +1,20 @@
-"""Whether a workspace can answer yet, for agents (check_readiness over MCP): an empty answer is
-more often a workspace that is not set up than a question with no answer. Reads only what is
-stored: no model call and no configuration values, so any member may see it."""
+"""Whether a workspace can answer yet, for agents (check_readiness over MCP) and for the web
+UI's first steps (GET /readiness): an empty answer is more often a workspace that is not set up
+than a question with no answer. Reads only what is stored: no model call and no configuration
+values, so any member may see it."""
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from enigram.application.dashboard import remote_status
+from enigram.application.documents import documents_overview
+
+if TYPE_CHECKING:
+    from enigram.application.ports import CodeGraphRepository, IndexState, JobRepository
+    from enigram.domain.code import CodeEntrypoint, CodeSymbol
+
+EXAMPLE_REPOS = 3  # repositories the example questions come from, the last indexed first
+EXAMPLES = 4
+WRITES = ("POST ", "PUT ", "PATCH ", "DELETE ")
 
 
 def _name(repo: dict[str, Any]) -> str:
@@ -83,4 +93,56 @@ def readiness(
         "repos": rows,
         "documents": counts,
         "decision_layer": decision_layer,
+    }
+
+
+def example_questions(
+    entries: list[tuple["CodeEntrypoint", "CodeSymbol"]], titles: list[str]
+) -> list[str]:
+    """Up to EXAMPLES questions this workspace can answer, from fixed templates: about a route
+    that writes, one that reads, a page, a background job, and an indexed document. Of each kind
+    the entry point with the longest handler, as there is the most to ask about it."""
+    longest = sorted(entries, key=lambda e: (e[1].line_start - e[1].line_end, e[0].route))
+    writes = [e.route for e, _ in longest if e.kind == "http_route" and e.route.startswith(WRITES)]
+    reads = [e.route for e, _ in longest if e.kind == "http_route" and e.route not in writes]
+    pages = [e.route for e, _ in longest if e.kind == "page"]
+    jobs = [f"{e.kind} {e.route}" for e, _ in longest if e.kind in ("cron", "event", "job")]
+    kinds = [
+        [f"Walk through {r}: what is checked, and what does it change?" for r in writes],
+        [f"What does {r} return, and who may call it?" for r in reads],
+        [f"What does the page {r} show, and where does its data come from?" for r in pages],
+        [f"What does the {r} do, and what starts it?" for r in jobs],
+        [f"What does “{t}” say, in short?" for t in titles],
+    ]
+    # One of each kind first, then the second of each.
+    longest_kind = max(len(k) for k in kinds)
+    found = [k[i] for i in range(longest_kind) for k in kinds if i < len(k)]
+    return list(dict.fromkeys(found))[:EXAMPLES]
+
+
+async def first_steps(
+    graph: "CodeGraphRepository | None",
+    state: "IndexState",
+    store: "JobRepository",
+    decision_layer: bool,
+) -> dict[str, Any]:
+    """`readiness`, and what a new workspace's first steps need: `indexing` (index jobs queued or
+    running), `asked` (a question was asked before) and `examples` (example_questions)."""
+    repos = await graph.list_repos() if graph else None
+    documents = await documents_overview(state, store)
+    last = sorted(
+        (r for r in repos or [] if r["indexed_at"]), key=lambda r: r["indexed_at"], reverse=True
+    )
+    entries = [
+        entry for r in last[:EXAMPLE_REPOS] if graph for entry in await graph.entrypoints(r["id"])
+    ]
+    titles = [d["title"] or d["book"] for d in documents if d["status"] == "indexed"]
+    return {
+        **readiness(repos, documents, decision_layer),
+        "indexing": sum(
+            j.kind in ("index", "index_repo") and not j.payload.get("snapshot")
+            for j in await store.active_jobs()
+        ),
+        "asked": bool(await store.list_queries(1)),
+        "examples": example_questions(entries, titles),
     }

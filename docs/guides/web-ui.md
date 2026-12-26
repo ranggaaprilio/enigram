@@ -37,6 +37,9 @@ The sidebar (a drawer on a phone) groups the pages:
 `/dashboard` (also `/` and a workspace without a page) shows one workspace over the last 7, 30 or
 90 days, in this order:
 
+Until the workspace can answer and somebody asked a question, *First steps* stands on top: add a
+source, wait until it is indexed, ask.
+
 1. **What needs a person**: proposals, re-checks, orphaned or conflicting notes, failed jobs.
    Each opens its page.
 2. **Questions**: asked, not answered (for maintainers a link to [Weak answers](#weak-answers)),
@@ -66,6 +69,9 @@ indexed yet, the index history, graph quality, summaries, what the last run did 
 | **Overview** | `@overview` | A short summary without code detail |
 | Custom agents | their `@name` | Made by an admin in [Settings → Agents](#agents) |
 
+- A new chat suggests up to four questions made from the workspace's own routes, pages, background
+  jobs and documents (fixed templates, no model call). While nothing is indexed it says so and
+  links to Pipeline.
 - Pick an agent for a new chat, or change it in the chat's header.
 - Start a message with `@qa` (or `@business`, ...) to ask another agent once, with the
   conversation so far.
