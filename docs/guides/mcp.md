@@ -60,6 +60,9 @@ A tool that refuses says why, then gives a stable code as JSON: see
 | `list_documents` | The documents and their indexing status | `viewer` |
 | `list_workspaces` | The key's workspaces, its role in each, and the current one | any key |
 | `what_changed_since` | Symbols and notes changed since a date or commit | `viewer` |
+| `find_symbol` | Where a symbol is defined, with its signature and summary | `viewer` |
+| `get_flow` | What an entry point (`GET /users/:id`) does and calls | `viewer` |
+| `get_callers` | What calls a symbol directly | `viewer` |
 | `get_annotations` | The notes on one symbol | `viewer` |
 | `get_conflicts` | Notes and documents that contradict the code | `viewer` |
 | `check_change` | The verified notes a diff would break | `viewer` |
@@ -85,6 +88,21 @@ chunks (large).
 Over HTTP every call is stored like a `POST /query`: `GET /queries` shows it with
 `source: "mcp"` and the name of the key that asked, and `list_documents` also shows queued
 uploads.
+
+### Reading the code graph
+
+`find_symbol(name)`, `get_flow(route)` and `get_callers(symbol)` read the stored graph. They call no
+model and spend no tokens, so use them when you know the name or the route, and
+`query_knowledge_base` when you have a question.
+
+- Every row has its `file:start-end@sha`, at the indexed commit.
+- `repo=<url>` and `ref=<ref>` narrow the search; the default is every indexed repository.
+- A result stays under about 40,000 characters. `total` counts every match, and `truncated` is true
+  when some are missing.
+- `get_callers` lists the calls the index could resolve. Dynamic calls and callers in other
+  repositories are not in it, so an empty list is not proof that nothing uses the symbol.
+
+The HTTP API has the same data per repository under `GET /repos/{id}/symbols`.
 
 ### Workspaces
 

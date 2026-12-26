@@ -23,6 +23,14 @@ from enigram.application.change_check import ChangeCheck
 from enigram.application.change_check import check_change as check_diff
 from enigram.application.changes_feed import changes_since
 from enigram.application.code_agent import answer_with_agent, repo_name
+from enigram.application.code_lookup import (
+    Callers,
+    Flows,
+    SymbolMatches,
+    find_callers,
+    find_flows,
+    find_symbols,
+)
 from enigram.application.doc_conflicts import conflicts_view
 from enigram.application.documents import documents_overview
 from enigram.application.memory import delete_memory as forget_memory
@@ -690,6 +698,98 @@ def create_server(
             ],
             notes_truncated=result["notes_truncated"],
         )
+
+    async def _repos_at(app: AppContext, repo: str | None, ref: str | None) -> list[dict[str, Any]]:
+        repos = await _repos(app, repo)
+        if ref is None:
+            return repos
+        picked = [r for r in repos if r["ref"] == ref]
+        if not picked:
+            refs = ", ".join(sorted({r["ref"] or "default branch" for r in repos})) or "none"
+            raise _refusal(RepoNotIndexed(f"ref {ref} is not indexed; indexed: {refs}"))
+        return picked
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def find_symbol(
+        name: Annotated[
+            str, Field(description="A name (logout) or qualified name (AuthService.logout).")
+        ],
+        ctx: Context[AppContext],
+        repo: Annotated[
+            str | None, Field(description="Only this repository URL (default: all).")
+        ] = None,
+        ref: Annotated[
+            str | None, Field(description="Only this indexed ref, when a URL has several.")
+        ] = None,
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> SymbolMatches:
+        """Where a function, class, table or other code symbol is defined: its signature,
+        decorators, stored summary and `file:start-end@sha`. Matches whole names, not parts.
+        Read from the code graph, so fast and free: use it, get_callers and get_flow when you
+        know the name or route, and query_knowledge_base when you have a question."""
+        app = await _open(ctx, workspace, "viewer")
+        try:
+            return await find_symbols(app.code_graph, await _repos_at(app, repo, ref), name)
+        except EnigramError as e:
+            raise _refusal(e) from e
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def get_flow(
+        route: Annotated[
+            str,
+            Field(description="A verb and path (GET /users/:id), or a job's or command's name."),
+        ],
+        ctx: Context[AppContext],
+        repo: Annotated[
+            str | None, Field(description="Only this repository URL (default: all).")
+        ] = None,
+        ref: Annotated[
+            str | None, Field(description="Only this indexed ref, when a URL has several.")
+        ] = None,
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> Flows:
+        """What happens when an entry point runs: the function it starts in, the stored summary of
+        its flow (null when none was made), and the functions it calls directly, in call order,
+        each with `file:start-end@sha`. For a deeper step, pass its symbol to find_symbol."""
+        app = await _open(ctx, workspace, "viewer")
+        notes = notes_of(app)
+        try:
+            return await find_flows(app.code_graph, notes, await _repos_at(app, repo, ref), route)
+        except EnigramError as e:
+            raise _refusal(e) from e
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def get_callers(
+        symbol: Annotated[
+            str,
+            Field(description="A qualified name (AuthService.logout) or a symbol id (file#name)."),
+        ],
+        ctx: Context[AppContext],
+        repo: Annotated[
+            str | None, Field(description="Only this repository URL (default: all).")
+        ] = None,
+        ref: Annotated[
+            str | None, Field(description="Only this indexed ref, when a URL has several.")
+        ] = None,
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> Callers:
+        """Which code calls a symbol directly: check it before you change one. Calls through an
+        interface count. The graph holds the calls it could resolve, so an empty list is not
+        proof that nothing calls it (dynamic calls, other repositories)."""
+        app = await _open(ctx, workspace, "viewer")
+        try:
+            return await find_callers(app.code_graph, await _repos_at(app, repo, ref), symbol)
+        except EnigramError as e:
+            raise _refusal(e) from e
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     async def get_annotations(

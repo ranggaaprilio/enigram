@@ -30,8 +30,9 @@ from enigram.application.agent_loop import (
     result_from_json,
 )
 from enigram.application.annotations import attach_notes
+from enigram.application.code_browse import matching_entrypoints
 from enigram.application.code_embeddings import search_ranking
-from enigram.application.code_query import CODE_IS_THE_TRUTH, ROUTE
+from enigram.application.code_query import CODE_IS_THE_TRUTH
 from enigram.application.code_summary import TRUNCATED
 from enigram.application.decisions import clip
 from enigram.application.files import atomic_write_text
@@ -695,16 +696,8 @@ class CodeAgentTools:
             return targets
         self.graph_calls += 1  # only a graph query that ran can open the fallback
         found = []
-        m = ROUTE.search(route)
         for r in targets:
-            if m:
-                entries = await self.graph.routes(r["id"], f"{m[1]} {m[2]}")
-            else:
-                entries = [
-                    (e, s)
-                    for e, s in await self.graph.entrypoints(r["id"])
-                    if e.route == route.strip()
-                ]
+            entries = await matching_entrypoints(self.graph, r, route)
             found += [(r, entry, s) for entry, s in entries]
         out = []
         for r, entry, s in found[:FLOW_MAX_ENTRIES]:
