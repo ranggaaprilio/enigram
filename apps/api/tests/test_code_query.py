@@ -104,3 +104,13 @@ async def test_fake_callers_include_calls_through_an_interface_like_postgres():
     callers = await graph.callers(1, "src/repo.ts#SqlUserRepo.load")
 
     assert [s.qualified_name for s in callers] == ["AppService.find"]
+
+
+def test_a_route_keeps_its_bracketed_parameters():
+    """Cut at the bracket, "GET /api/websites/" would name another route."""
+    text = "GET /api/websites/[websiteId]/stats, [GET /p/[...slug]] and `PUT /users/{id}`."
+    assert code_query.ROUTE.findall(text) == [
+        ("GET", "/api/websites/[websiteId]/stats"),
+        ("GET", "/p/[...slug]"),
+        ("PUT", "/users/{id}"),
+    ]

@@ -1,5 +1,6 @@
 import dataclasses
 import os
+from dataclasses import replace
 from uuid import uuid4
 
 import asyncpg
@@ -63,6 +64,31 @@ async def test_entrypoints_routes_and_symbol_lookups(graph):
     ]
     by_id = await graph.symbols_by_id(repo_id, [SERVICE, "missing"])
     assert list(by_id) == [SERVICE] and by_id[SERVICE].decorators == ()
+
+
+async def test_routes_find_next_paths_as_written_and_any_parameter_style(graph):
+    parsed = fixture_graph()
+    entry = parsed.entrypoints[0]
+    declared = [
+        "POST /api/send",
+        "GET /api/websites",
+        "GET /api/websites/[websiteId]/stats",
+        "GET /api/v2/teams/:id",
+        "GET /teams/:id",
+    ]
+    parsed = replace(parsed, entrypoints=[replace(entry, route=r) for r in declared])
+    repo_id = await graph.replace_repo(URL, "main", SHA, [], parsed)
+
+    async def found(route):
+        return [e.route for e, _ in await graph.routes(repo_id, route)]
+
+    assert await found("post /api/send/") == ["POST /api/send"]
+    assert await found("GET /api/websites") == ["GET /api/websites"]
+    for written in ("[websiteId]", ":id", "{id}"):
+        assert await found(f"GET /api/websites/{written}/stats") == [declared[2]]
+    assert await found("GET /api/v2/teams/:id") == ["GET /api/v2/teams/:id"]  # as written wins
+    assert await found("GET /api/v1/teams/:id") == ["GET /teams/:id"]  # else without the prefix
+    assert await found("GET /api/websites/abc/stats") == []
 
 
 async def test_callees_follow_an_interface_to_its_implementation(graph):

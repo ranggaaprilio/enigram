@@ -155,6 +155,8 @@ _OR_QUERY = (
 )
 # "/api/v1/auth/refresh" asks for the route Nest declares as "/auth/refresh".
 _ROUTE_PREFIX = re.compile(r"^(/api)?(/v\d+)?(?=/)", re.IGNORECASE)
+# A parameter is the same in any style and under any name: ":id", "[userId]", "{id}".
+_ROUTE_PARAM = r":\w+|\[[^\]]+\]|\{[^}]+\}"
 # A body hit ranks below a summary hit of the same words: bodies are noisier than summaries.
 BODY_MATCH_WEIGHT = 0.5
 _REPO_TABLES = ("code_files", "code_symbols", "code_edges", "code_entrypoints")
@@ -651,16 +653,22 @@ class PostgresCodeGraph:
 
     async def routes(self, repo_id: int, verb_path: str) -> list[tuple[CodeEntrypoint, CodeSymbol]]:
         verb, _, path = verb_path.strip().partition(" ")
-        path = _ROUTE_PREFIX.sub("", path.strip()).rstrip("/") or "/"
-        rows = await self.pool.fetch(
-            "SELECT e.kind AS e_kind, e.route, e.framework, e.version, s.* "
-            "FROM code_entrypoints e JOIN code_symbols s "
-            "ON s.repo_id = e.repo_id AND s.id = e.symbol_id "
-            "WHERE e.repo_id = $1 AND e.kind = 'http_route' AND e.route ILIKE $2 ESCAPE '\\' "
-            "ORDER BY e.route",
-            repo_id,
-            f"{_escape_like(verb.upper())} {_escape_like(path)}",
-        )
+        path = path.strip().rstrip("/") or "/"
+        # As written first (Next declares "/api/send"), else without the prefix (Nest does not).
+        for tried in dict.fromkeys((path, _ROUTE_PREFIX.sub("", path))):
+            rows = await self.pool.fetch(
+                "SELECT e.kind AS e_kind, e.route, e.framework, e.version, s.* "
+                "FROM code_entrypoints e JOIN code_symbols s "
+                "ON s.repo_id = e.repo_id AND s.id = e.symbol_id "
+                "WHERE e.repo_id = $1 AND e.kind = 'http_route' "
+                "AND lower(regexp_replace(e.route, $3, ':', 'g')) = $2 "
+                "ORDER BY e.route",
+                repo_id,
+                re.sub(_ROUTE_PARAM, ":", f"{verb} {tried}").lower(),
+                _ROUTE_PARAM,
+            )
+            if rows:
+                break
         return [(_entrypoint(r), _symbol(r)) for r in rows]
 
     async def get_repo_by_id(self, repo_id: int) -> dict[str, Any] | None:
