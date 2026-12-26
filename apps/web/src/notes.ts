@@ -27,3 +27,10 @@ export function citeLine(text: string, verifiedBy: string | null, day: Date): st
     : 'proposed'
   return `note#… [${state}] "${text.split(/\s+/).join(' ').trim()}"`
 }
+
+// The note form with a code source's symbol filled in; `target` is a source's "repo:symbol".
+export function noteOnSymbol(target: string): string {
+  const at = target.indexOf(':')
+  const symbol = encodeURIComponent(target.slice(at + 1))
+  return `/knowledge?tab=notes&target_kind=symbol&repo=${target.slice(0, at)}&target_ref=${symbol}`
+}

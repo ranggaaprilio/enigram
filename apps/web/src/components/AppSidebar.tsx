@@ -8,6 +8,7 @@ import {
   Brain,
   Workflow,
   History,
+  MessageCircleWarning,
   MessagesSquare,
   Monitor,
   Moon,
@@ -81,7 +82,15 @@ export const NAV: { label: string; pages: Page[] }[] = [
   },
   {
     label: 'Review',
-    pages: [{ to: '/review', label: 'Inbox', icon: Inbox }],
+    pages: [
+      { to: '/review', label: 'Inbox', icon: Inbox },
+      {
+        to: '/weak-answers',
+        label: 'Weak answers',
+        icon: MessageCircleWarning,
+        minimum: 'maintainer',
+      },
+    ],
   },
   {
     label: 'Settings',

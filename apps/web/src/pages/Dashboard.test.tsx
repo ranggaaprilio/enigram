@@ -117,6 +117,10 @@ describe('Dashboard', () => {
 
     const questions = panel('Questions')
     expect(within(questions).getByText('25%')).toBeInTheDocument() // 2 of 8 not answered
+    expect(within(questions).getByRole('link', { name: /Not answered/ })).toHaveAttribute(
+      'href',
+      '/weak-answers?show=unanswered&days=30',
+    )
     expect(within(questions).getByText('9.8 s')).toBeInTheDocument()
     expect(
       within(questions).getByRole('listitem', { name: '2026-11-03: 8 questions' }),

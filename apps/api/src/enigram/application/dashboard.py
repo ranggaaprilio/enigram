@@ -86,6 +86,35 @@ async def dashboard(
     }
 
 
+WEAK_ANSWERS_MAX = 200
+
+
+async def weak_answers(stats: DashboardStats, days: int) -> dict[str, Any]:
+    """Answers of the last `days` UTC days that show where a note or a document is missing
+    (plans/improve-2-onboarding-feedback.md, 2.2), newest first, each with its `reasons`: "down"
+    (a reader's thumb down), "unanswered" (no answer in the sources), and for at least half of
+    the sentences together "unsupported" (no source) or "partly" (the cited source shows only
+    part of it; only with VERIFY_ANSWERS). One such sentence alone is common in good answers."""
+    since = today() - timedelta(days=days - 1)
+    rows = await stats.weak_answers(since, WEAK_ANSWERS_MAX + 1)
+    items = []
+    for r in rows[:WEAK_ANSWERS_MAX]:
+        weak = 2 * (r["unsupported"] + r["partly"]) >= r["sentences"]
+        found = {
+            "down": r["down"] > 0,
+            "unanswered": r["found"] is False,
+            "unsupported": weak and r["unsupported"] > 0,
+            "partly": weak and r["partly"] > 0,
+        }
+        items.append({**r, "reasons": [k for k, v in found.items() if v]})
+    return {
+        "days": days,
+        "since": since,
+        "truncated": len(rows) > WEAK_ANSWERS_MAX,
+        "items": items,
+    }
+
+
 # Plan item 6, D2b: a repository's state at a glance, and its index history.
 HISTORY = 20  # index runs on the detail page
 # What the detail page shows of a repository's index report (code_repos.report).

@@ -1229,6 +1229,9 @@ class FakeStats:
     async def origins(self, since):
         return {}
 
+    async def weak_answers(self, since, limit):
+        return []
+
     async def repo_sizes(self):
         return {}
 
