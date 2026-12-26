@@ -45,6 +45,12 @@ class RoleTooLow(Forbidden):
     fix = "Ask an admin of the workspace for that role."
 
 
+class InvalidArgument(EnigramError):
+    """An argument is outside what this accepts; the message says what it accepts."""
+
+    code = "invalid_argument"
+
+
 class RepoNotIndexed(EnigramError):
     """The repository (or this ref of it) is not in the workspace's index."""
 

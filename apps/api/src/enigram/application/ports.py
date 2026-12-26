@@ -7,6 +7,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from enigram.domain.annotation import ACTIVE_STATUSES
+
 if TYPE_CHECKING:
     import networkx as nx
 
@@ -308,9 +310,11 @@ class AnnotationRepository(Protocol):
         """Notes in CITED_STATUSES keyed by symbol id."""
         ...
 
-    async def count_by_symbol(self, repo_id: int) -> dict[str, int]:
-        """Symbol id -> number of its notes in ACTIVE_STATUSES (every status but rejected), for
-        one repository; symbols without notes are absent."""
+    async def count_by_symbol(
+        self, repo_id: int, statuses: tuple[str, ...] = ACTIVE_STATUSES
+    ) -> dict[str, int]:
+        """Symbol id -> number of its notes in `statuses` (every status but rejected), for one
+        repository; symbols without such notes are absent."""
         ...
 
     async def search_text(
@@ -617,6 +621,33 @@ class CodeGraphRepository(Protocol):
     ) -> list[tuple["CodeEdge", "CodeSymbol | None"]]:
         """Edges of the given kinds into `dst` (a symbol id or an unresolved name), with the
         source symbol, by source file and line."""
+        ...
+
+    async def neighbours(
+        self, repo_id: int, symbol_ids: list[str], kinds: tuple[str, ...], *, into: bool
+    ) -> set[str]:
+        """The symbols one edge of these kinds away: those with an edge into one of
+        `symbol_ids` when `into`, else those its edges lead to. `calls` goes through interfaces
+        as in `callers` and `callees`."""
+        ...
+
+    async def query_symbols(
+        self,
+        repo_id: int,
+        *,
+        kind: str | None = None,
+        name: str | None = None,
+        file: str | None = None,
+        entrypoint: str | None = None,
+        route: str | None = None,
+        among: set[str] | None = None,
+        without: set[str] | None = None,
+        limit: int,
+    ) -> tuple[list[tuple["CodeSymbol", list[str]]], int]:
+        """The symbols passing every filter given, each with the routes it serves, by file and
+        line, and how many there are without `limit`. `name`, `file` and `route` match a part,
+        case-insensitive, `*` standing for any text; `entrypoint` is one of ENTRYPOINT_KINDS or
+        "any"; `among` and `without` are symbol ids."""
         ...
 
     async def search(

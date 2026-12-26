@@ -16,6 +16,7 @@ appear, so treat one you do not know as `failed`.
 | `not_allowed` | You may not do this to this item, such as changing another person's note |
 | `not_found` | The item named does not exist |
 | `repo_not_indexed` | The repository, or that ref of it, is not indexed in this workspace |
+| `invalid_argument` | An argument is outside what this accepts; the message says what it accepts |
 | `budget_exceeded` | A daily or per-key token cap is used up |
 | `provider_unavailable` | A model provider cannot be reached, refuses the key, or lacks the model |
 | `not_configured` | The server runs without the part this needs; asking again does not help |

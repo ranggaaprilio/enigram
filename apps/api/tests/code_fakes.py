@@ -312,6 +312,51 @@ class FakeCodeGraph:
             for e in sorted(edges, key=lambda e: (e.src_file, e.line, e.kind))
         ]
 
+    async def neighbours(self, repo_id, symbol_ids, kinds, *, into):
+        out = set()
+        for i in symbol_ids:
+            pairs = await (self.edges_to if into else self.edges_from)(repo_id, i, kinds)
+            if "calls" in kinds and into:
+                pairs += [(None, s) for s in await self.callers(repo_id, i)]
+            elif "calls" in kinds:
+                pairs += await self.callees(repo_id, i)
+            out |= {s.id for _, s in pairs if s}
+        return out
+
+    async def query_symbols(
+        self,
+        repo_id,
+        *,
+        kind=None,
+        name=None,
+        file=None,
+        entrypoint=None,
+        route=None,
+        among=None,
+        without=None,
+        limit,
+    ):
+        def has(pattern, text):
+            parts = map(re.escape, (pattern or "").split("*"))
+            return re.search(".*".join(parts), text, re.IGNORECASE)
+
+        out = []
+        for s in sorted(self.graphs[repo_id].symbols, key=lambda s: (s.file, s.line_start, s.id)):
+            entries = [e for e in self.graphs[repo_id].entrypoints if e.symbol == s.id]
+            if (entrypoint or route) and not any(
+                entrypoint in (None, "any", e.kind) and has(route, e.route) for e in entries
+            ):
+                continue
+            if (
+                kind in (None, s.kind)
+                and has(name, s.qualified_name)
+                and has(file, s.file)
+                and (among is None or s.id in among)
+                and s.id not in (without or ())
+            ):
+                out.append((s, sorted({e.route for e in entries})))
+        return out[:limit], len(out)
+
     async def search(self, repo_id, query, limit=10, *, bodies=False):
         self.calls.append(("search", query))
         words = {w.lower() for w in re.findall(r"\w+", query) if len(w) > 3}
@@ -656,10 +701,10 @@ class FakeAnnotations:
     async def reviews(self, repo_id):
         return {s: r for (rid, s), r in self.reviews_.items() if rid == repo_id}
 
-    async def count_by_symbol(self, repo_id):
+    async def count_by_symbol(self, repo_id, statuses=ACTIVE_STATUSES):
         out: dict[str, int] = {}
         for n in self.notes.values():
-            if n.target_kind == "symbol" and n.repo_id == repo_id and n.status in ACTIVE_STATUSES:
+            if n.target_kind == "symbol" and n.repo_id == repo_id and n.status in statuses:
                 out[n.target_ref] = out.get(n.target_ref, 0) + 1
         return out
 

@@ -104,6 +104,14 @@ def test_repo_not_indexed(notes_env):  # noqa: F811
         _mcp_error(_call(client, tool, args), "repo_not_indexed")
 
 
+def test_invalid_argument(notes_env):  # noqa: F811
+    client, *_ = notes_env
+    asked = client.get("/repos/1/query", params={"depth": 7}, headers=_bearer(WEB_KEY))
+    body = _http(asked, 422, "invalid_argument")
+    assert body["detail"] == "depth must be 1 to 6, not 7" and body["fix"]
+    _mcp_error(_call(client, "query_graph", {"note": "orphaned"}), "invalid_argument")
+
+
 def test_not_found_and_not_allowed(notes_env):  # noqa: F811
     client, store, *_ = notes_env
     _http(client.patch("/terms/99", json={"name": "x"}, headers=_bearer(WEB_KEY)), 404, "not_found")

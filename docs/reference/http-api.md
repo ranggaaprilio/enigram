@@ -83,6 +83,7 @@ A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens cou
 | `POST /repos/{id}/secret` | Create or rotate the repository's webhook secret; returned once, never again |
 | `POST /repos/{id}/webhook` | GitHub/GitLab push webhook: no Bearer key, signed with the repository's secret; queues a re-index (202), ignores other branches and commits already indexed |
 | `GET /repos/{id}/symbols?q=` | Symbols named `q` or ending in `.q` (at most 50) |
+| `GET /repos/{id}/query?kind=&name=&file=&entrypoint=&route=&reaches=&reached_from=&via=&depth=&note=` | The symbols that pass every filter given, the first 100 with the `total`; the filters are those of the MCP tool [`query_graph`](../guides/mcp.md#filtering-many-symbols) |
 | `GET /repos/{id}/features?q=` | Entry points (routes, crons, jobs) with the number of notes on each and whether their summary has a current ✓ (`reviewed`), the first 500 whose route or symbol name contains `q`, plus `total` |
 | `GET /repos/{id}/tree` | Every indexed file with its symbols (no bodies) and their note counts |
 | `GET /repos/{id}/symbols/{symbol_id}` | One symbol (`<file>#<qualified_name>`, URL-encoded) with its location, entry points, flow and symbol summaries, steps (direct callees with their summaries and note counts), callers, notes and ✓ (`review`, with `current: false` once the summary changed) |
