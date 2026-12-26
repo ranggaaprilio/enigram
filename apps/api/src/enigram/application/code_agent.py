@@ -927,10 +927,23 @@ def _has_citation(text: str) -> bool:
     return bool(parse_code_citations(text) or REFS.search(text) or NOTE_CITATION.search(text))
 
 
+def _covered(spans: list[tuple[int, int]], start: int, end: int) -> bool:
+    """Whether `spans` together hold every line of start-end. Compared as ranges, never line by
+    line: they come from tool output, where a file's own text may name any range."""
+    if start > end:
+        return False
+    for a, b in sorted(spans):
+        if a <= start <= b:
+            start = b + 1
+    return start > end
+
+
 async def _checked(
-    tools: CodeAgentTools, text: str, shown: dict[tuple[str, str], set[int]] | None = None
+    tools: CodeAgentTools,
+    text: str,
+    shown: dict[tuple[str, str], list[tuple[int, int]]] | None = None,
 ) -> tuple[str, list[dict[str, str]]]:
-    """The answer without its invalid citations, and those. With `shown` (the lines the tools
+    """The answer without its invalid citations, and those. With `shown` (the ranges the tools
     printed, by file and sha), a code citation of any other line is invalid too."""
 
     def problem(c: CodeCitation) -> str | None:
@@ -938,8 +951,8 @@ async def _checked(
             return found
         if shown is None:
             return None
-        lines = shown.get((c.file, c.sha[:12]), set())
-        return None if all(n in lines for n in range(c.start, c.end + 1)) else "lines not shown"
+        spans = shown.get((c.file, c.sha[:12]), [])
+        return None if _covered(spans, c.start, c.end) else "lines not shown"
 
     # Before the sources are made: a citation that points at nothing must not become one.
     await tools.prepare_cited(text)
@@ -958,14 +971,14 @@ async def _repair_citations(
     """One more model turn, without tools, for an answer that cites nothing although the tools
     showed something to cite. The new reply when it now cites what they showed, else None, and
     the record for extra["citation_repair"] (None: nothing to repair). The first answer is never
-    lost: a failed, cut or still uncited reply keeps it."""
+    lost to a failed, cut or still uncited reply; only a token cap stops the query, as anywhere."""
     if NO_ANSWER_MARKER in reply.text or not reply.text.strip() or _has_citation(reply.text):
         return None, None
-    shown: dict[tuple[str, str], set[int]] = {}
+    shown: dict[tuple[str, str], list[tuple[int, int]]] = {}
     for m in messages:
         if m.get("role") == "tool":
             for c in parse_code_citations(str(m.get("content") or "")):
-                shown.setdefault((c.file, c.sha[:12]), set()).update(range(c.start, c.end + 1))
+                shown.setdefault((c.file, c.sha[:12]), []).append((c.start, c.end))
     if not (shown or tools.doc_citations or tools.notes_seen):
         return None, None
     ask = [
@@ -975,6 +988,8 @@ async def _repair_citations(
     ]
     try:
         again = await chat.chat(ask, temperature=0.0)
+    except BudgetExceeded:
+        raise
     except EnigramError as e:
         log.warning("[agent] citation repair failed: %s", e)
         return None, {"action": "kept", "error": str(e)}

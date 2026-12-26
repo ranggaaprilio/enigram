@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import shutil
+import tracemalloc
 
 import pytest
 from code_fakes import (
@@ -28,6 +29,7 @@ from enigram.application.code_query import count_tokens
 from enigram.application.code_summary import TRUNCATED
 from enigram.application.ports import ParsedGraph
 from enigram.application.repo_store import store_path
+from enigram.domain.budget import BudgetExceeded
 from enigram.domain.code import CodeEdge, CodeEntrypoint, FlowSummary, parse_code_citations
 from enigram.domain.errors import EnigramError, NotFound
 
@@ -1082,6 +1084,45 @@ async def test_an_unusable_repair_keeps_the_first_answer(cfg, graph, again):
 
     assert result.found and result.answer == UNCITED.removesuffix(".") + " [unsupported]."
     assert result.extra["citation_repair"]["action"] == "kept"
+
+
+async def test_a_repair_over_the_token_cap_stops_the_query(cfg, graph):
+    class OverCap(ScriptedChat):
+        async def chat(self, messages, **kw):
+            if not self.replies:
+                raise BudgetExceeded("query spent 9 tokens, over the cap of 1")
+            return await super().chat(messages, **kw)
+
+    with pytest.raises(BudgetExceeded):
+        await answer_with_agent(cfg, OverCap([LOOK, answer_reply(UNCITED)]), graph, "q")
+
+
+async def test_a_huge_range_in_a_file_costs_the_repair_no_memory(cfg, graph):
+    text = f"// src/app.controller.ts:1-30000000@{SHA[:12]}"
+    read = tool_reply(("read_file", _args(repo="org-app", path="src/app.controller.ts")))
+    chat = ScriptedChat([LOOK, read, answer_reply(UNCITED), answer_reply(FINAL)])
+
+    tracemalloc.start()
+    try:
+        result = await answer_with_agent(
+            cfg, chat, graph, "q", open_git=FakeGit({"src/app.controller.ts": text})
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert text in chat.calls[2]["messages"][-1]["content"]
+    assert result.extra["citation_repair"]["action"] == "repaired"
+    assert peak < 20_000_000
+
+
+def test_lines_are_shown_when_the_printed_ranges_cover_them_together():
+    spans = [(40, 60), (1, 20), (21, 30)]
+
+    assert code_agent._covered(spans, 5, 30) and code_agent._covered(spans, 60, 60)
+    assert not code_agent._covered(spans, 25, 45)  # 31-39 were never printed
+    assert not code_agent._covered(spans, 50, 61) and not code_agent._covered(spans, 9, 5)
+    assert not code_agent._covered([], 1, 1)
 
 
 async def test_a_failed_repair_keeps_the_answer_and_is_not_cached(cfg, graph, tmp_path):
