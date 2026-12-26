@@ -51,6 +51,7 @@ A new member gets `viewer`. Setting up keys and sign-in: [Access control](../sel
 | `GET /members`, `POST /members`, `PUT /members/{name}`, `DELETE /members/{name}` | `admin` (the last admin cannot be demoted or removed) |
 | `POST /keys` | `admin` |
 | `DELETE /keys/{name}` | `admin` of every workspace the key is in; an owner's key only by an `owner` |
+| `GET /audit` | `admin` (entries about the whole server: `owner`) |
 | `GET /setup` | `owner` |
 
 ### Documents, jobs and the Dashboard

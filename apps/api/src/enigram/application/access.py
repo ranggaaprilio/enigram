@@ -125,9 +125,10 @@ async def members(principals: PrincipalRepository, workspace: str) -> list[dict[
 
 async def change_member(
     principals: PrincipalRepository, workspace: str, name: str, role: str | None
-) -> None:
-    """Give `name` a role in `workspace` (adding it), or None to remove it. The last admin
-    cannot be lowered or removed, so a workspace always keeps someone who manages it."""
+) -> str | None:
+    """Give `name` a role in `workspace` (adding it), or None to remove it; returns the role it
+    had. The last admin cannot be lowered or removed, so a workspace always keeps someone who
+    manages it."""
     if role is not None:
         check_role(role)
     principal = await _named(principals, name)
@@ -141,8 +142,9 @@ async def change_member(
     if role is None:
         if not await principals.remove_member(workspace, principal.id):
             raise NotFound(f"{name} is no member of {workspace}")
-        return
+        return current
     await principals.set_role(workspace, principal.id, role)
+    return current
 
 
 async def revoke_key(

@@ -16,6 +16,7 @@ from enigram.adapters.driven.lightrag_engine import (
 from enigram.adapters.driven.llm_decider import LlmDecider
 from enigram.adapters.driven.openai_llm import OpenAIChatModel, check_providers
 from enigram.adapters.driven.postgres_annotations import PostgresAnnotations
+from enigram.adapters.driven.postgres_audit import PostgresAuditLog
 from enigram.adapters.driven.postgres_chat import PostgresChat
 from enigram.adapters.driven.postgres_code_graph import PostgresCodeGraph
 from enigram.adapters.driven.postgres_conflicts import PostgresConflicts
@@ -30,6 +31,7 @@ from enigram.adapters.driven.ts_graph_sidecar import TsGraphSidecar
 from enigram.application.decisions import FallbackDecider
 from enigram.application.ports import (
     AnnotationRepository,
+    AuditLog,
     BlobStore,
     ChatRepository,
     CodeGraphRepository,
@@ -89,6 +91,14 @@ async def _new_principals(cfg: Config, store: JobRepository) -> PrincipalReposit
     principals = PostgresPrincipals(store.pool)
     await principals.ensure_schema()
     return principals
+
+
+async def _new_audit(cfg: Config, store: JobRepository) -> AuditLog:
+    # Like _new_principals: one log for every workspace.
+    assert isinstance(store, PostgresJobStore)
+    audit = PostgresAuditLog(store.pool)
+    await audit.ensure_schema()
+    return audit
 
 
 async def _new_conflicts(cfg: Config, store: JobRepository) -> ConflictRepository:
@@ -159,6 +169,7 @@ def build_deps(cfg: Config) -> Deps:
         new_code_graph=partial(_new_code_graph, cfg),
         new_annotations=partial(_new_annotations, cfg),
         new_principals=partial(_new_principals, cfg),
+        new_audit=partial(_new_audit, cfg),
         new_conflicts=partial(_new_conflicts, cfg),
         new_terms=partial(_new_terms, cfg),
         new_stats=partial(_new_stats, cfg),

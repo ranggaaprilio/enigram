@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from enigram.domain.access import Identity, Principal
     from enigram.domain.annotation import Annotation, AnnotationEvent, SymbolReview
     from enigram.domain.answer import QueryResult
+    from enigram.domain.audit import AuditEvent
     from enigram.domain.chat import ChatMessage, ChatSession, CustomAgent
     from enigram.domain.chunk import Chunk, ParsedBook
     from enigram.domain.code import (
@@ -988,6 +989,24 @@ class PrincipalRepository(Protocol):
     async def delete_session(self, token_hash: str) -> None: ...
 
 
+class AuditLog(Protocol):
+    """Who changed members, keys, repositories, sources and the graph; global, append-only."""
+
+    async def ensure_schema(self) -> None: ...
+
+    async def add(
+        self, workspace: str | None, actor: str, action: str, target: str, details: dict[str, Any]
+    ) -> None:
+        """`workspace` None: the change concerns the whole server."""
+        ...
+
+    async def list(
+        self, workspace: str, *, server: bool = False, before: int | None = None, limit: int = 100
+    ) -> list["AuditEvent"]:
+        """Newest first; `server` adds the whole server's entries, `before` an id to page from."""
+        ...
+
+
 class IdentityProvider(Protocol):
     """The login provider (OpenID Connect) the web UI's users sign in with."""
 
@@ -1027,6 +1046,8 @@ class Deps:
     new_terms: Callable[[JobRepository], Awaitable[TermRepository]]
     # new_principals(store): API keys and roles (RBAC), sharing the store's pool like new_memory.
     new_principals: Callable[[JobRepository], Awaitable[PrincipalRepository]]
+    # new_audit(store): the audit log, sharing the store's pool like new_memory.
+    new_audit: Callable[[JobRepository], Awaitable[AuditLog]]
     # new_stats(store): the Dashboard's totals, read-only over the store's pool.
     new_stats: Callable[[JobRepository], Awaitable[DashboardStats]]
     # new_chat(store): chat sessions and messages, sharing the store's pool like new_memory.

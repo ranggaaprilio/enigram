@@ -94,6 +94,29 @@ with `enigram principals role`.
   none.
 - Without sign-in, everyone in the web UI shares the `web` key and its role.
 
+## Audit log
+
+`GET /audit` shows an admin who changed what in the workspace, newest first. Every entry has the
+actor (a key's or person's name, or `system:cli`, `system:server`, `system:anonymous` without
+access control: names no key can have), the action, its target, a few details and the time. Refused changes are not in it.
+
+| Recorded | Actions |
+|---|---|
+| Members and keys | `member.invite`, `member.join` (first sign-in), `member.role`, `member.remove`, `key.create`, `key.revoke`, `key.import` (from `ENIGRAM_API_KEYS`), `owner.set` |
+| Workspaces and repositories | `workspace.create`, `repo.index`, `repo.snapshot`, `repo.delete`, `repo.token`, `repo.webhook_secret` |
+| Documents and schema files | `document.upload`, `document.delete`, `schema.upload`, `schema.delete` |
+| Graph edits | `graph.edit_entity`, `graph.edit_relation`, `graph.merge_entities`, `graph.delete_entity`, `graph.delete_relation` |
+| Other deletions | `note.delete`, `term.delete`, `memory.delete`, `agent.delete` |
+
+- Work done by the queue (an index, a graph edit, a deletion) is recorded when it is asked for,
+  with the job's id in the details; the job says how it ended.
+- Keys, tokens, secrets and the text of notes are never in it.
+- Entries are kept for good (table `audit_events`); nothing in Enigram changes or deletes them.
+- An entry that cannot be stored does not undo the change: it is written to the API's log as
+  `[audit] not stored`.
+- Not recorded: indexes started by a webhook or by polling (they are in the job list), and
+  repository or document commands run from the CLI. How a note changes is in its own history.
+
 ## Sign-in
 
 With an OpenID Connect provider, each person signs in to the web UI with their work account

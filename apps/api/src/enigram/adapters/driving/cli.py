@@ -684,12 +684,15 @@ async def _conflicts_detect(cfg: Config, args: argparse.Namespace) -> int:
 
 async def _principals(cfg: Config, args: argparse.Namespace) -> int:
     from enigram.application import access
+    from enigram.application.audit import record
     from enigram.bootstrap import build_deps
+    from enigram.domain.audit import CLI
 
     deps = build_deps(cfg)
     store = await deps.open_store()
     try:
         principals = await deps.new_principals(store)
+        audit = await deps.new_audit(store)
         known = {w["name"] for w in await store.list_workspaces()}
         command = args.principals_command
         workspace = getattr(args, "workspace", None) or cfg.workspace
@@ -703,20 +706,25 @@ async def _principals(cfg: Config, args: argparse.Namespace) -> int:
                 print(f"{p.name} ({p.kind}){extra}: {shown}; default {p.default_workspace}")
         elif command == "add-key":
             key = await access.add_key(principals, args.name, workspace, args.role)
+            await record(audit, workspace, CLI, "key.create", args.name, role=args.role)
             print(f"{args.name}: {args.role} in {workspace}. The key, shown only now:")
             print(key)
         elif command == "role":
             role = None if args.role == "none" else args.role
             await access.set_role(principals, args.name, workspace, role)
+            action = "member.role" if role else "member.remove"
+            await record(audit, workspace, CLI, action, args.name, role=role)
             print(f"{args.name}: {args.role} in {workspace}")
         elif command == "default":
             await access.set_default_workspace(principals, args.name, workspace)
             print(f"{args.name}: default workspace {workspace}")
         elif command == "owner":
             await access.set_owner(principals, args.name, not args.off)
+            await record(audit, None, CLI, "owner.set", args.name, owner=not args.off)
             print(f"{args.name}: {'no longer ' if args.off else ''}owner")
         elif command == "revoke":
             await access.revoke(principals, args.name)
+            await record(audit, None, CLI, "key.revoke", args.name)
             print(f"{args.name}: revoked")
     finally:
         await store.close()

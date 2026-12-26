@@ -211,6 +211,9 @@ def test_the_first_sign_in_makes_a_viewer_with_a_session(login_env):
     assert me["roles"] == {"default": "viewer"}
     token = client.cookies["enigram_session"]
     assert token not in str(store.principals.sessions)  # only its hash is kept
+    _sign_in(client)  # the second time nobody joins
+    joined = [(e.workspace, e.actor) for e in store.audit.events if e.action == "member.join"]
+    assert joined == [("default", "ann@example.com")]
 
 
 def test_a_write_on_the_session_needs_the_header_and_takes_the_signed_in_name(login_env):

@@ -476,9 +476,9 @@ async def change_annotation(
 
 async def delete_annotation(
     notes: AnnotationRepository, annotation_id: int, actor: str, role: str = "admin"
-) -> None:
-    """Remove a note and its history for good. Only its author or a maintainer may; the
-    deletion is written to the log, as no event outlives the note."""
+) -> Annotation:
+    """Remove a note and its history for good, and return it. Only its author or a maintainer
+    may; the deletion is written to the log, as no event of the note outlives it."""
     note = await notes.get(annotation_id)
     if note is None:
         raise NotFound(f"No annotation {annotation_id}")
@@ -495,6 +495,7 @@ async def delete_annotation(
         note.status,
         note.author,
     )
+    return note
 
 
 async def seed_annotations(
