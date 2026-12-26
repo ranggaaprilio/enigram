@@ -208,16 +208,17 @@ const STAGES = [
   ['route', 'route'],
   ['documents', 'documents'],
   ['loop', 'agent loop'],
+  ['repair', 'citation repair'],
   ['guard', 'guard'],
   ['verify', 'verify'],
 ] as const
 
 // "total 9.1 s: agent loop 7.9 s (2 tool turns, final turn 3.1 s) · guard 0.8 s"
 function timingsText(t: Timings): string {
-  const stages = STAGES.filter(([key]) => t[key] !== null).map(([key, label]) => {
+  const stages = STAGES.filter(([key]) => t[key] != null).map(([key, label]) => {
     const turns = `${t.tool_turns} tool ${t.tool_turns === 1 ? 'turn' : 'turns'}`
     const inside = key === 'loop' ? ` (${turns}, final turn ${formatSecs(t.final_turn)})` : ''
-    return `${label} ${formatSecs(t[key])}${inside}`
+    return `${label} ${formatSecs(t[key] ?? null)}${inside}`
   })
   return `total ${formatSecs(t.total)}${stages.length ? `: ${stages.join(' · ')}` : ''}`
 }

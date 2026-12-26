@@ -575,7 +575,7 @@ async def test_a_note_change_misses_the_cache(cfg, graph, tmp_path):
 async def test_agent_guard_abstains_and_is_cached(cfg, graph, tmp_path):
     from code_fakes import FakeDecider, noul
 
-    assert code_agent.AGENT_VERSION == "3.14"
+    assert code_agent.AGENT_VERSION == "3.15"
     cache = tmp_path / "cache"
     decider = FakeDecider({"answerable": noul(0.1)}, name="jev")
     chat = ScriptedChat(
@@ -1015,6 +1015,108 @@ async def test_citations_that_point_at_nothing_are_removed(cfg, graph):
             {"citation": "src/app.controller.ts:7-17@deadbeef1234", "reason": "wrong sha"},
         ]
     }
+
+
+LOOK = tool_reply(("find_symbol", '{"name": "AppController"}'))
+UNCITED = "Only admins: the controller is guarded by RolesGuard."
+
+
+async def test_an_answer_without_a_citation_gets_one_turn_to_add_it(cfg, graph, tmp_path):
+    chat = ScriptedChat([LOOK, answer_reply(UNCITED), answer_reply(FINAL, tokens=(2000, 50))])
+
+    cache = tmp_path / "cache"
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit(), cache_dir=cache)
+
+    assert result.answer == FINAL.removesuffix(".") + " [code]."
+    assert [s.citation for s in result.sources] == [f"src/app.controller.ts:7-17@{SHA[:12]}"]
+    assert result.extra["citation_repair"] == {
+        "action": "repaired",
+        "answer": UNCITED,
+        "invalid": [],
+        "tokens_in": 2000,
+        "tokens_out": 50,
+    }
+    assert (result.tokens_in, result.tokens_out) == (1000 + 1500 + 2000, 10 + 40 + 50)
+    # The model sees what its tools returned and its own answer, and has no tools.
+    asked = chat.calls[2]
+    assert asked["tools"] is None
+    assert [m["role"] for m in asked["messages"][-3:]] == ["tool", "assistant", "user"]
+    assert asked["messages"][-2]["content"] == UNCITED
+    assert len(list(cache.glob("*"))) == 1
+
+
+@pytest.mark.parametrize(
+    "citation",
+    [
+        f"src/app.controller.ts:7-60@{SHA[:12]}",  # real lines, but no tool printed 18-60
+        f"src/app.service.ts:1-2@{SHA[:12]}",  # a real file no tool showed
+        f"src/gone.ts:1-2@{SHA[:12]}",
+    ],
+)
+async def test_a_repair_that_cites_what_no_tool_showed_keeps_the_first_answer(cfg, graph, citation):
+    git = FakeGit({"src/app.controller.ts": "x", "src/app.service.ts": "x"})
+    chat = ScriptedChat([LOOK, answer_reply(UNCITED), answer_reply(f"Only admins {citation}.")])
+
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=git)
+
+    assert result.answer == UNCITED.removesuffix(".") + " [unsupported]."
+    assert result.sources == []
+    repair = result.extra["citation_repair"]
+    assert (repair["action"], repair["reason"]) == ("kept", "no usable citation")
+    assert [i["citation"] for i in repair["invalid"]] == [citation]
+
+
+@pytest.mark.parametrize(
+    "again",
+    [
+        dataclasses.replace(answer_reply(FINAL), finish_reason="length"),  # cut off
+        answer_reply(""),
+        answer_reply(UNCITED),
+        answer_reply(FINAL + " [no-context]"),
+    ],
+)
+async def test_an_unusable_repair_keeps_the_first_answer(cfg, graph, again):
+    chat = ScriptedChat([LOOK, answer_reply(UNCITED), again])
+
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit())
+
+    assert result.found and result.answer == UNCITED.removesuffix(".") + " [unsupported]."
+    assert result.extra["citation_repair"]["action"] == "kept"
+
+
+async def test_a_failed_repair_keeps_the_answer_and_is_not_cached(cfg, graph, tmp_path):
+    class Failing(ScriptedChat):
+        async def chat(self, messages, **kw):
+            if not self.replies:
+                raise EnigramError("provider down")
+            return await super().chat(messages, **kw)
+
+    chat = Failing([LOOK, answer_reply(UNCITED)])
+
+    cache = tmp_path / "cache"
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit(), cache_dir=cache)
+
+    assert result.answer == UNCITED.removesuffix(".") + " [unsupported]."
+    assert result.extra["citation_repair"] == {"action": "kept", "error": "provider down"}
+    assert list(cache.glob("*")) == []
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        [answer_reply("Hello, what would you like to know?")],  # no tool ran
+        [tool_reply(("find_symbol", '{"name": "Nothing"}')), answer_reply("There is none.")],
+        [LOOK, answer_reply("The repos do not say. [no-context]")],
+        [LOOK, answer_reply(FINAL)],
+    ],
+)
+async def test_no_repair_without_something_to_cite_or_with_a_citation(cfg, graph, replies):
+    chat = ScriptedChat(replies)
+
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit())
+
+    assert chat.replies == [] and "citation_repair" not in result.extra
+    assert result.extra["timings"]["repair"] is None
 
 
 async def test_code_citations_stay_when_the_store_cannot_be_read(cfg, graph):

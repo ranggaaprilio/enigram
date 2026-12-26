@@ -99,6 +99,7 @@ export interface Timings {
   route: number | null
   documents: number | null
   loop: number | null
+  repair?: number | null // absent in older answers
   guard: number | null
   verify: number | null
   final_turn: number | null

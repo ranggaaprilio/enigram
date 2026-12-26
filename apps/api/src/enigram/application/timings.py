@@ -9,7 +9,7 @@ from typing import Any
 
 from enigram.domain.answer import QueryResult
 
-STAGES = ("rewrite", "route", "documents", "loop", "guard", "verify")
+STAGES = ("rewrite", "route", "documents", "loop", "repair", "guard", "verify")
 _EMPTY = dict.fromkeys(("total", *STAGES, "final_turn", "tool_turns"))
 
 
