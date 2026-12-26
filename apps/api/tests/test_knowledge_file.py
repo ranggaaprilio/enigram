@@ -206,7 +206,14 @@ async def test_nothing_is_added_when_the_embedding_service_fails(cfg):
 
 @pytest.mark.parametrize(
     "change",
-    [{"version": 2}, {"note": []}, {"notes": [{"text": "x"}]}, {"terms": [{"name": "x"}]}],
+    [
+        {"version": 2},
+        {"note": []},
+        {"notes": [{"text": "x"}]},
+        {"terms": [{"name": "x"}]},
+        {"memories": [{"text": "a\0b", "created_at": "2026-12-01T00:00:00Z"}]},
+        {"workspace": "a\0b"},
+    ],
 )
 def test_a_file_that_is_not_an_export_is_refused(change):
     with pytest.raises(ValidationError):

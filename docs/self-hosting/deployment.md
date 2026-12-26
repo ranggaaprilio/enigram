@@ -190,7 +190,8 @@ database. To pass it on without them, remove its `memories` list.
   and changes made since the export are not undone. A term is recognised by its name.
 - **Notes are checked against the code**, as after a re-index: changed code makes a note *needs
   verification*, a symbol that is gone makes it *orphaned*.
-- Authors, verifiers and dates are kept as they are in the file. A memory keeps the name of its
+- Authors, verifiers and dates are kept as they are in the file, unchecked: import only files you
+  trust. A memory keeps the name of its
   key; an agent finds it again with a key of that name.
 - No chat model is called. Memories are embedded again.
 - Not in the file: a note's change history, which memory a note was made from, chats, traces,

@@ -262,8 +262,31 @@ def test_export_and_import_are_for_admins_and_recorded(admin_env):
     assert client.post("/knowledge/import", json={"version": 2}).status_code == 422
     assert [(e.action, e.target, e.details) for e in store.audit.events] == [
         ("knowledge.export", "default", {"notes": 0, "terms": 1, "memories": 0}),
-        ("knowledge.import", "default", {"notes": 0, "terms": 1, "memories": 0}),
+        (
+            "knowledge.import",
+            "default",
+            {"notes": 0, "terms": 1, "memories": 0, "memory_keys": []},
+        ),
     ]
     laptop = _bearer(LAPTOP_KEY)  # a maintainer
     assert client.get("/knowledge/export", headers=laptop).status_code == 403
     assert client.post("/knowledge/import", json=file, headers=laptop).status_code == 403
+
+
+def test_an_import_that_stops_halfway_is_recorded(admin_env, monkeypatch):
+    client, store = admin_env
+    at = "2026-12-01T00:00:00Z"
+    memory = {"text": "one", "api_key": "laptop-a", "created_at": at}
+    term = {"name": "Board", "status": "verified", "author": "ann", "created_at": at}
+
+    async def down(*args):
+        raise OSError("connection lost")
+
+    monkeypatch.setattr(store.terms, "create", down)
+    with pytest.raises(OSError):
+        client.post("/knowledge/import", json={"version": 1, "memories": [memory], "terms": [term]})
+
+    assert len(client.get("/memories").json()) == 1  # what was stored before it stopped
+    (event,) = store.audit.events
+    assert event.action == "knowledge.import"
+    assert event.details == {"memory_keys": ["laptop-a"], "failed": True}

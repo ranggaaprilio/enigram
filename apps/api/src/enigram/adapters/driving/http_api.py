@@ -1679,14 +1679,21 @@ def create_app(
     ) -> dict[str, Any]:
         """Add what an export holds and this workspace does not have; importing it again adds
         nothing. Repositories are matched by URL, so index them first."""
+        source = body.workspace or "a file"
+        # Whose memories the file holds: their agents will read them.
+        about = {"memory_keys": sorted({m.api_key or "" for m in body.memories})}
         try:
             done = await import_knowledge(
                 ws.code_graph, ws.notes, ws.terms, ws.memory, body, _actor(request)
             )
-        except EnigramError as e:
-            raise _raise_http(e) from e
+        except BaseException as e:
+            # Some of it may be stored already, so a failed import is recorded too.
+            await _audit(request, ws, "knowledge.import", source, **about, failed=True)
+            if isinstance(e, EnigramError):
+                raise _raise_http(e) from e
+            raise
         added = {k: done[k]["added"] for k in ("notes", "terms", "memories")}
-        await _audit(request, ws, "knowledge.import", body.workspace or "a file", **added)
+        await _audit(request, ws, "knowledge.import", source, **about, **added)
         return done
 
     @app.get("/terms")

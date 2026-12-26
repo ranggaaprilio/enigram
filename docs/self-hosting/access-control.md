@@ -112,6 +112,8 @@ access control: names no key can have), the action, its target, a few details an
 - Work done by the queue (an index, a graph edit, a deletion) is recorded when it is asked for,
   with the job's id in the details; the job says how it ended.
 - Keys, tokens, secrets and the text of notes are never in it.
+- An import that fails is recorded with `failed`, as part of the file may have been added. The
+  entry also names the keys whose memories the file holds.
 - Entries are kept for good (table `audit_events`); nothing in Enigram changes or deletes them.
 - An entry that cannot be stored does not undo the change: it is written to the API's log as
   `[audit] not stored`.

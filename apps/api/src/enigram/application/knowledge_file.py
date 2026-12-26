@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from enigram.application.glossary import clean_term
 from enigram.application.ports import (
@@ -54,6 +54,16 @@ def _one_of(allowed: tuple[str, ...]) -> Callable[[str], str]:
 
 class _Item(BaseModel):
     model_config = ConfigDict(extra="forbid")  # a misspelled field is an error, not a loss
+
+    @field_validator("*")
+    @classmethod
+    def _storable(cls, value: Any) -> Any:
+        """Postgres refuses a NUL in a text, which would stop an import halfway."""
+        if any(
+            isinstance(v, str) and "\0" in v for v in (value if type(value) is list else [value])
+        ):
+            raise ValueError("must not hold a NUL character")
+        return value
 
 
 class RepoRef(_Item):
