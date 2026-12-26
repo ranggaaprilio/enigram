@@ -573,9 +573,12 @@ class CodeGraphRepository(Protocol):
         commit_sha: str,
         files: list["CodeFile"],
         graph: ParsedGraph,
+        *,
+        snapshot: bool = False,
     ) -> int:
         """The repo id. One transaction: the old files, symbols, edges and entry points of
-        (url, ref) are gone; summaries stay (build_summaries prunes them)."""
+        (url, ref) are gone; summaries stay (build_summaries prunes them). `snapshot` counts
+        only when (url, ref) is new."""
         ...
 
     async def stored_graph(self, repo_id: int) -> ParsedGraph:
@@ -584,11 +587,17 @@ class CodeGraphRepository(Protocol):
 
     async def set_report(self, repo_id: int, report: dict[str, Any]) -> None: ...
 
-    async def get_repo(self, url: str, ref: str | None) -> dict[str, Any] | None:
-        """{"id", "url", "ref", "indexed_sha", "indexed_at", "report"}, None if not indexed."""
+    async def get_repo(
+        self, url: str, ref: str | None, *, snapshots: bool = False
+    ) -> dict[str, Any] | None:
+        """{"id", "url", "ref", "snapshot", "indexed_sha", "indexed_at", "report"}, None if not
+        indexed, or a snapshot (application/snapshots.py) without `snapshots`."""
         ...
 
-    async def list_repos(self) -> list[dict[str, Any]]: ...
+    async def list_repos(self, *, snapshots: bool = False) -> list[dict[str, Any]]:
+        """The repositories that answers, notes and re-indexing use; with `snapshots`, also the
+        snapshots of older refs."""
+        ...
 
     async def entrypoints(self, repo_id: int) -> list[tuple["CodeEntrypoint", "CodeSymbol"]]: ...
 

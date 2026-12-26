@@ -72,6 +72,8 @@ from enigram.application.code_lookup import (
     QUERY_VIA,
     GraphMatches,
     GraphQuery,
+    RefDiff,
+    compare_indexes,
     query_graph,
 )
 from enigram.application.dashboard import (
@@ -98,13 +100,14 @@ from enigram.application.memory import (
     memory_detail,
     memory_note,
 )
-from enigram.application.ports import Deps, KnowledgeEngine
+from enigram.application.ports import Deps, JobRepository, KnowledgeEngine
 from enigram.application.querying import answer_question
 from enigram.application.repo_auth import check_token, save_token
 from enigram.application.repo_sync import check_ref, check_repo_url
 from enigram.application.review import review_queue
 from enigram.application.routing import answer_routed, scope_mode
 from enigram.application.setup import setup_status
+from enigram.application.snapshots import check_index_target, snapshots_of
 from enigram.application.targets import find_targets
 from enigram.application.verification import verification_view
 from enigram.application.webhooks import parse_push, verify_webhook
@@ -125,6 +128,7 @@ from enigram.domain.errors import (
     RoleTooLow,
     WorkspaceNotFound,
 )
+from enigram.domain.job import Job
 
 log = logging.getLogger(__name__)
 
@@ -333,6 +337,10 @@ class RepoRequest(BaseModel):
     # A private repository's personal access token: stored encrypted (repo_auth), never in the
     # job payload; SecretStr keeps it out of validation errors. Omit it to keep a stored one.
     token: SecretStr | None = None
+
+
+class SnapshotRequest(BaseModel):
+    ref: Name  # branch or tag
 
 
 class MemberRole(BaseModel):
@@ -930,7 +938,9 @@ def create_app(
             log.warning("[api] schema changed, daily budget used up: no repository re-index")
             return []
         queued = {
-            j.payload.get("url") for j in await ws.store.active_jobs() if j.status == "queued"
+            j.payload.get("url")
+            for j in await ws.store.active_jobs()
+            if j.status == "queued" and not j.payload.get("snapshot")
         }
         jobs = []
         for repo in await ws.code_graph.list_repos():
@@ -980,6 +990,14 @@ def create_app(
         log.info("[api] schema file %s deleted by %s", name, _actor(request))
         return {"name": name, "jobs": await _reindex_for_schema(ws, request)}
 
+    async def _active_index(store: JobRepository, url: str) -> Job | None:
+        """The repository's queued or running job; a snapshot's does not re-index it."""
+        jobs = await store.active_jobs()
+        return next(
+            (j for j in jobs if j.payload.get("url") == url and not j.payload.get("snapshot")),
+            None,
+        )
+
     async def _refuse_when_exhausted(ws: Workspace) -> None:
         if message := await daily_exhausted(ws.store, ws.cfg):
             raise HTTPException(429, message) from BudgetExceeded(message)
@@ -999,8 +1017,12 @@ def create_app(
             raise HTTPException(403, "Only an admin may add a repository access token")
         store = ws.store
         await _refuse_when_exhausted(ws)
-        if any(j.payload.get("url") == body.url for j in await store.active_jobs()):
+        if await _active_index(store, body.url):
             raise HTTPException(409, f"{body.url} is already queued or running")
+        try:
+            await check_index_target(ws.code_graph, body.url, body.ref, snapshot=False)
+        except EnigramError as e:
+            raise _raise_http(e) from e
         if token:
             try:
                 await save_token(ws.cfg, ws.code_graph, body.url, token)
@@ -1019,6 +1041,61 @@ def create_app(
         if repo is None:
             raise HTTPException(404, f"No repository {repo_id}")
         return repo
+
+    async def _current_repo(ws: Workspace, repo_id: int) -> dict[str, Any]:
+        """A repository that is not a snapshot: for what a snapshot does not have."""
+        repo = await _repo_or_404(ws, repo_id)
+        if repo["snapshot"]:
+            raise HTTPException(422, f"Repository {repo_id} is a snapshot ({repo['ref']})")
+        return repo
+
+    @app.get("/repos/{repo_id}/snapshots")
+    async def list_snapshots(ws: Viewer, repo_id: int) -> list[dict[str, Any]]:
+        repo = await _current_repo(ws, repo_id)
+        keys = ("id", "ref", "indexed_sha", "indexed_at")
+        found = await snapshots_of(ws.code_graph, repo["url"])
+        return jsonable_encoder([{k: r[k] for k in keys} for r in found])
+
+    @app.post("/repos/{repo_id}/snapshots", status_code=202)
+    async def create_snapshot(
+        ws: Maintainer, request: Request, repo_id: int, body: SnapshotRequest
+    ) -> Any:
+        """Queue storing the code graph of an older branch or tag next to the repository's; a
+        ref that has a snapshot is read again."""
+        url = (await _current_repo(ws, repo_id))["url"]
+        store = ws.store
+        await _refuse_when_exhausted(ws)
+        queued = {
+            j.payload["ref"]
+            for j in await store.active_jobs()
+            if j.payload.get("snapshot") and j.payload.get("url") == url
+        }
+        if body.ref in queued:
+            raise HTTPException(409, f"A snapshot of {body.ref} is already queued or running")
+        try:
+            check_ref(body.ref)
+            await check_index_target(ws.code_graph, url, body.ref, snapshot=True, queued=queued)
+        except EnigramError as e:
+            raise _raise_http(e) from e
+        payload = {"url": url, "ref": body.ref, "snapshot": True, "api_key": _key_name(request)}
+        job = await store.enqueue("index_repo", payload)
+        log.info("[api] queued job %d: snapshot of %s at %s", job.id, url, body.ref)
+        return {"repo": url, "job": jsonable_encoder(asdict(job))}
+
+    @app.get("/repos/{repo_id}/diff")
+    async def repo_diff(
+        ws: Viewer,
+        repo_id: int,
+        from_ref: Annotated[str, Query(alias="from", min_length=1)],
+        file: str | None = None,
+    ) -> RefDiff:
+        """What changed in the repository since its index at the ref `from` (compare_refs)."""
+        new = await _repo_or_404(ws, repo_id)
+        old = await ws.code_graph.get_repo(new["url"], from_ref, snapshots=True)
+        if old is None:
+            missing = RepoNotIndexed(f"{new['url']} has no index or snapshot of {from_ref}")
+            raise _raise_http(missing) from missing
+        return await compare_indexes(ws.code_graph, old, new, file)
 
     @app.get("/repos")
     async def list_repos(ws: Viewer) -> list[dict[str, Any]]:
@@ -1127,7 +1204,7 @@ def create_app(
         body: ReviewCreate | None = None,
     ) -> dict[str, Any]:
         """Mark the symbol's current summary as right; a later mark replaces it."""
-        repo = await _repo_or_404(ws, repo_id)
+        repo = await _current_repo(ws, repo_id)
         try:
             review = await review_symbol(
                 ws.code_graph,
@@ -1170,7 +1247,7 @@ def create_app(
     @app.post("/repos/{repo_id}/secret")
     async def rotate_webhook_secret(ws: Admin, request: Request, repo_id: int) -> dict[str, str]:
         """A new webhook secret, returned once; the previous one stops working."""
-        await _repo_or_404(ws, repo_id)
+        await _current_repo(ws, repo_id)
         secret = secrets.token_hex(32)
         await ws.code_graph.set_webhook_secret(repo_id, secret)
         log.info("[api] webhook secret set for repository %d by %s", repo_id, _actor(request))
@@ -1220,9 +1297,7 @@ def create_app(
             return {"ignored": f"already indexed {event.after[:12]}"}
         store = ws.store
         await _refuse_when_exhausted(ws)
-        active = next(
-            (j for j in await store.active_jobs() if j.payload.get("url") == repo["url"]), None
-        )
+        active = await _active_index(store, repo["url"])
         if active:
             return {"job": jsonable_encoder(asdict(active))}
         payload = {

@@ -64,6 +64,7 @@ A tool that refuses says why, then gives a stable code as JSON: see
 | `get_flow` | What an entry point (`GET /users/:id`) does and calls | `viewer` |
 | `get_callers` | What calls a symbol directly | `viewer` |
 | `query_graph` | The symbols that pass a set of filters | `viewer` |
+| `compare_refs` | What changed between two indexed versions | `viewer` |
 | `get_annotations` | The notes on one symbol | `viewer` |
 | `get_conflicts` | Notes and documents that contradict the code | `viewer` |
 | `check_change` | The verified notes a diff would break | `viewer` |
@@ -133,6 +134,17 @@ is one call:
 - A link the index could not resolve is not followed.
 
 Over HTTP it is `GET /repos/{id}/query`, for one repository.
+
+### Older versions
+
+`find_symbol`, `get_flow`, `get_callers` and `query_graph` take `ref`, the name of an indexed branch
+or tag, or of a [snapshot](repositories.md#snapshots-of-older-versions). Without it they read the
+repository as indexed now, never a snapshot.
+
+`compare_refs(from_ref, to_ref)` lists the symbols added, removed or changed between two of them, with
+their routes; `to_ref` defaults to the current index. It compares the code of each symbol, so one that
+only moved within its file is not listed, and one in a renamed file is removed and added. When
+`truncated` is true, narrow it with `file`; the three counts always cover everything.
 
 ### Workspaces
 

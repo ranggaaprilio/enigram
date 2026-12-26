@@ -490,6 +490,7 @@ async def test_repo_job_indexes_the_repository(
         decider=None,
         token=None,
         on_stage=None,
+        snapshot=False,
     ):
         calls.append((url, ref, graph))
         return result
@@ -518,6 +519,7 @@ async def test_repo_job_exception_fails_the_job(cfg, store, deps, monkeypatch):
         decider=None,
         token=None,
         on_stage=None,
+        snapshot=False,
     ):
         raise EnigramError("git clone failed: repository not found")
 
@@ -664,6 +666,7 @@ async def test_repo_job_records_trigger_metadata(cfg, store, deps, monkeypatch):
         decider=None,
         token=None,
         on_stage=None,
+        snapshot=False,
     ):
         return {"failed": []}
 
@@ -794,6 +797,7 @@ async def test_worker_forwards_the_decider_to_index_repo(cfg, store, deps, monke
         decider=None,
         token=None,
         on_stage=None,
+        snapshot=False,
     ):
         seen.append(decider)
         return {"failed": []}
@@ -835,6 +839,7 @@ async def test_private_repositories_use_their_token_to_index_and_poll(
         decider=None,
         token=None,
         on_stage=None,
+        snapshot=False,
     ):
         seen.append(("index", token))
         return {"failed": []}

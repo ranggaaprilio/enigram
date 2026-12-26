@@ -68,8 +68,8 @@ A new member gets `viewer`. Setting up keys and sign-in: [Access control](../sel
 
 | Route | Minimum |
 |---|---|
-| `GET /repos`, `GET /repos/{id}/symbols`, `/query`, `/features`, `/tree`, `/symbols/{symbol}`, `GET /code`, `GET /targets` | `viewer` |
-| `POST /repos` without `token`, `DELETE /repos/{id}` | `maintainer` |
+| `GET /repos`, `GET /repos/{id}/symbols`, `/query`, `/snapshots`, `/diff`, `/features`, `/tree`, `/symbols/{symbol}`, `GET /code`, `GET /targets` | `viewer` |
+| `POST /repos` without `token`, `POST /repos/{id}/snapshots`, `DELETE /repos/{id}` | `maintainer` |
 | `POST /repos` with `token` | `admin` |
 | `POST /repos/{id}/secret` | `admin` |
 | `POST /repos/{id}/symbols/{symbol}/review` | `contributor` |
@@ -134,7 +134,7 @@ argument; both are checked against the same membership as the API.
 | Tool | Minimum |
 |---|---|
 | `list_workspaces` | any valid key |
-| `query_knowledge_base`, `list_documents`, `what_changed_since`, `find_symbol`, `get_flow`, `get_callers`, `query_graph`, `get_annotations`, `get_conflicts`, `check_change`, `check_readiness` | `viewer` |
+| `query_knowledge_base`, `list_documents`, `what_changed_since`, `find_symbol`, `get_flow`, `get_callers`, `query_graph`, `compare_refs`, `get_annotations`, `get_conflicts`, `check_change`, `check_readiness` | `viewer` |
 | `add_memory`, `search_memory` | `contributor` (its own memories only) |
 | `delete_memory` | `contributor` (its own) / `maintainer` (other keys') |
 | `propose_annotation` | `contributor` (always `proposed`) |

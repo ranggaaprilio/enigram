@@ -107,6 +107,7 @@ async def _run_repo_job(
             decider=decider,
             token=await token_for(cfg, graph, url),
             on_stage=on_stage,
+            snapshot=bool(job.payload.get("snapshot")),
         )
     except Exception as e:  # noqa: BLE001 - one bad job must not stop the worker
         log.exception("[worker] job %d failed", job.id)
@@ -187,7 +188,9 @@ async def poll_repos(cfg: Config, store: JobRepository, graph: CodeGraphReposito
     """Queue an index job (trigger "poll") for every indexed repository whose remote head moved;
     a repository with a queued or running job is skipped. Never raises for one repository."""
     queued = 0
-    active_urls = {j.payload.get("url") for j in await store.active_jobs()}
+    active_urls = {
+        j.payload.get("url") for j in await store.active_jobs() if not j.payload.get("snapshot")
+    }
     for repo in await graph.list_repos():
         if repo["url"] in active_urls:
             continue

@@ -128,6 +128,8 @@ CREATE INDEX IF NOT EXISTS code_index_runs_repo ON code_index_runs (repo_id, sha
 ALTER TABLE code_repos ADD COLUMN IF NOT EXISTS remote_sha TEXT;
 ALTER TABLE code_repos ADD COLUMN IF NOT EXISTS remote_checked_at TIMESTAMPTZ;
 ALTER TABLE code_repos ADD COLUMN IF NOT EXISTS remote_error TEXT;
+-- An older ref kept for comparison, graph only (application/snapshots.py).
+ALTER TABLE code_repos ADD COLUMN IF NOT EXISTS snapshot BOOLEAN NOT NULL DEFAULT false;
 """
 
 
@@ -263,6 +265,7 @@ def _repo(row: asyncpg.Record) -> dict[str, Any]:
         "id": row["id"],
         "url": row["url"],
         "ref": row["ref"] or None,
+        "snapshot": row["snapshot"],
         "indexed_sha": row["indexed_sha"],
         "indexed_at": row["indexed_at"],
         "report": _loads(row["report"]),
@@ -305,18 +308,22 @@ class PostgresCodeGraph:
         commit_sha: str,
         files: list[CodeFile],
         graph: ParsedGraph,
+        *,
+        snapshot: bool = False,
     ) -> int:
         async with self.pool.acquire() as conn, conn.transaction():
             repo_id = await conn.fetchval(
-                "INSERT INTO code_repos (workspace, url, ref, indexed_sha, report) "
-                "VALUES ($1, $2, $3, $4, $5::jsonb) ON CONFLICT (workspace, url, ref) DO UPDATE "
-                "SET indexed_sha = EXCLUDED.indexed_sha, indexed_at = now(), "
+                "INSERT INTO code_repos (workspace, url, ref, indexed_sha, report, snapshot) "
+                "VALUES ($1, $2, $3, $4, $5::jsonb, $6) "
+                "ON CONFLICT (workspace, url, ref) DO UPDATE SET "
+                "indexed_sha = EXCLUDED.indexed_sha, indexed_at = now(), "
                 "report = EXCLUDED.report RETURNING id",
                 self.workspace,
                 url,
                 ref or "",
                 commit_sha,
                 json.dumps(graph.report),
+                snapshot,
             )
             for table in _REPO_TABLES:  # summaries stay: build_summaries prunes them
                 await conn.execute(f"DELETE FROM {table} WHERE repo_id = $1", repo_id)
@@ -410,18 +417,25 @@ class PostgresCodeGraph:
             error,
         )
 
-    async def get_repo(self, url: str, ref: str | None) -> dict[str, Any] | None:
+    async def get_repo(
+        self, url: str, ref: str | None, *, snapshots: bool = False
+    ) -> dict[str, Any] | None:
         row = await self.pool.fetchrow(
-            "SELECT * FROM code_repos WHERE workspace = $1 AND url = $2 AND ref = $3",
+            "SELECT * FROM code_repos WHERE workspace = $1 AND url = $2 AND ref = $3 "
+            "AND ($4 OR NOT snapshot)",
             self.workspace,
             url,
             ref or "",
+            snapshots,
         )
         return _repo(row) if row else None
 
-    async def list_repos(self) -> list[dict[str, Any]]:
+    async def list_repos(self, *, snapshots: bool = False) -> list[dict[str, Any]]:
         rows = await self.pool.fetch(
-            "SELECT * FROM code_repos WHERE workspace = $1 ORDER BY url, ref", self.workspace
+            "SELECT * FROM code_repos WHERE workspace = $1 AND ($2 OR NOT snapshot) "
+            "ORDER BY url, ref",
+            self.workspace,
+            snapshots,
         )
         return [_repo(r) for r in rows]
 

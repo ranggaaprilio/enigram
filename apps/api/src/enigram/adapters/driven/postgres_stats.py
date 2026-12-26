@@ -122,7 +122,7 @@ class PostgresStats:
         # .summary_hash does: sha256("<kind>\0<text>"), first 16 hex characters.
         row = await self.pool.fetchrow(
             "WITH entry AS (SELECT DISTINCT e.repo_id, e.symbol_id FROM code_entrypoints e "
-            "JOIN code_repos r ON r.id = e.repo_id WHERE r.workspace = $1), "
+            "JOIN code_repos r ON r.id = e.repo_id WHERE r.workspace = $1 AND NOT r.snapshot), "
             "shown AS (SELECT entry.*, coalesce(fl.kind, sy.kind) AS kind, "
             "coalesce(fl.text, sy.text) AS text FROM entry "
             "LEFT JOIN code_summaries fl ON fl.repo_id = entry.repo_id "

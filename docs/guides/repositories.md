@@ -237,6 +237,29 @@ Automatic re-indexing spends summary tokens on every changed flow; the
 
 :::
 
+## Snapshots of older versions
+
+An index follows its branch, so the previous state is gone after each re-index. A snapshot keeps the
+code graph of one branch or tag next to it, for questions such as "what does this route call in the
+version in production?" or "which routes changed since `v1.0`?". A maintainer makes one, for a
+repository that is already indexed:
+
+```bash
+curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
+  -d '{"ref": "v1.0"}' localhost:8080/repos/<id>/snapshots
+```
+
+or `uv run enigram repo <url> --ref v1.0 --snapshot`. Read it with the [MCP tools](mcp.md#older-versions)
+or `GET /repos/{id}/diff?from=v1.0`.
+
+- Only the graph is stored: no summaries, embeddings or Markdown, so it costs no tokens.
+- Questions in the web UI and `query_knowledge_base` do not use snapshots, and notes stay with the
+  repository.
+- Webhooks and polling do not update a snapshot. Make it again to read a branch or tag that moved.
+- A repository has at most 5. `DELETE /repos/{id}` with the snapshot's id removes one, and deleting
+  the repository's last index removes them all.
+- The [uploaded schema files](#sql-tables-and-pii-marks) are read as they are when it is made.
+
 ## Deleting a repository
 
 `DELETE /repos/{id}` removes the code graph and the clone. The repository's notes become

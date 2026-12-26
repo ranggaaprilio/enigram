@@ -195,13 +195,15 @@ async def index_code(
     notes: AnnotationRepository | None = None,
     decider: DecisionProvider | None = None,
     schema: dict[str, Path] | None = None,
+    snapshot: bool = False,
 ) -> dict[str, Any]:
     """Parse, store and summarise one checked-out repository (`schema`: the workspace's
     uploaded schema files, name → local copy, read with the repository's SQL files); `limit`
     summarises only the first N entry points (a quick trial). Against the previous index: the
     file diff, the files that import a changed one, the symbol changes, and (with `notes`) the
     staleness pass (with `decider`, also the conflict check of the flagged notes), which runs
-    before the summaries because those spend tokens and may fail."""
+    before the summaries because those spend tokens and may fail. A `snapshot` is the graph only:
+    nothing that calls a model runs."""
     start = time.perf_counter()
     # Before the sidecar: a huge repository fails fast.
     files, loc = repo_limits(root, cfg.code_max_files, cfg.code_max_loc)
@@ -222,9 +224,9 @@ async def index_code(
         {**parsed.report, "ddl": ddl, "sql": sql, "prisma": prisma},
     )
     parsed, redacted = redact_graph(parsed)
-    previous = await graph_repo.get_repo(url, ref)
+    previous = await graph_repo.get_repo(url, ref, snapshots=True)
     old_hashes = await graph_repo.symbol_hashes(previous["id"]) if previous else {}
-    if cfg.pii_llm and ddl["columns"]:
+    if cfg.pii_llm and ddl["columns"] and not snapshot:
         parsed, ddl["pii_llm"] = await _pii_llm(deps, graph_repo, parsed, previous)
     old_files = await graph_repo.files(previous["id"]) if previous else []
     old_imports = await graph_repo.import_edges(previous["id"]) if previous else []
@@ -233,16 +235,21 @@ async def index_code(
     affected = affected_files([*diff.changed, *diff.added, *diff.removed], old_imports)
     sha = head_sha(root)
     commit_at = _git(root, "log", "-1", "--format=%cI").strip()
-    repo_id = await graph_repo.replace_repo(url, ref, sha, blobs, parsed)
+    repo_id = await graph_repo.replace_repo(url, ref, sha, blobs, parsed, snapshot=snapshot)
     changes = symbol_changes(old_hashes, parsed.symbols)
     if previous:  # the first index is not a change
         await graph_repo.record_symbol_changes(repo_id, sha, changes)
     await graph_repo.record_index(repo_id, sha)
     staleness = await check_repo(graph_repo, notes, repo_id, sha, decider) if notes else {}
-    summary = await build_summaries(cfg, deps.generator(), graph_repo, repo_id, sha, limit=limit)
-    embeddings = await embed_repo(
-        deps.code_embedder(), graph_repo, repo_id, summarised_only=limit is not None
-    )
+    if snapshot:
+        summary, embeddings = {"skipped": "snapshot", "flows": 0}, {"skipped": "snapshot"}
+    else:
+        summary = await build_summaries(
+            cfg, deps.generator(), graph_repo, repo_id, sha, limit=limit
+        )
+        embeddings = await embed_repo(
+            deps.code_embedder(), graph_repo, repo_id, summarised_only=limit is not None
+        )
     report = parsed.report
     result = {
         "repo_id": repo_id,
