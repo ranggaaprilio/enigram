@@ -49,6 +49,9 @@ the index once at startup: after `enigram index`, reconnect it (`/mcp` → enigr
 
 If long calls time out, start `claude` with a higher `MCP_TOOL_TIMEOUT` (milliseconds).
 
+A tool that refuses says why, then gives a stable code as JSON: see
+[Error codes](../reference/errors.md).
+
 ## Tools
 
 | Tool | Does | Minimum role |

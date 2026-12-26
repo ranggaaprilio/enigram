@@ -1,6 +1,8 @@
 """MCP server exposing the knowledge base to agents over stdio, or over HTTP when mounted by the
 API (`http_api.py`), which supplies its own knowledge engine and job store."""
 
+import json
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -10,7 +12,7 @@ from typing import Annotated, Any, Literal
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
 from pydantic import Field
 
 from enigram.adapters.driving.workspaces import WORKSPACE_HEADER
@@ -52,9 +54,47 @@ from enigram.domain.annotation import (
 )
 from enigram.domain.answer import QUERY_MODE, ContextChunk, Source
 from enigram.domain.budget import BudgetExceeded, metered
-from enigram.domain.errors import EnigramError, NotFound
+from enigram.domain.errors import (
+    EnigramError,
+    NotConfigured,
+    NotFound,
+    RepoNotIndexed,
+    RoleTooLow,
+    WorkspaceNotFound,
+)
 from enigram.domain.memory import MEMORY_MAX_CHARS, MEMORY_SEARCH_MAX
 from enigram.domain.term import Term
+
+log = logging.getLogger(__name__)
+
+
+def _refusal(e: EnigramError, status: str = "") -> ToolError:
+    """The tool error of `e`, which `_Server` reads the code from."""
+    refused = ToolError(f"{status}{e}")
+    refused.__cause__ = e
+    return refused
+
+
+class _Server(MCPServer):
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        """A refusal is the message as before, then a second text block with its code and fix.
+        Not `structured_content`: the TypeScript SDK checks that against the tool's output schema
+        even on an error, and would report a protocol error instead."""
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as e:
+            refused = e.__cause__  # the SDK wraps a tool's ToolError in one naming the tool
+            cause = refused.__cause__ if isinstance(refused, ToolError) else None
+            if not isinstance(cause, EnigramError):
+                raise
+            log.info("[mcp] %s refused (%s): %r", name, cause.code, str(cause))
+            extra = json.dumps({"code": cause.code, "fix": cause.fix}, ensure_ascii=False)
+            return CallToolResult(
+                content=[TextContent(type="text", text=text) for text in (str(e), extra)],
+                is_error=True,
+            )
 
 
 @dataclass
@@ -339,7 +379,7 @@ def create_server(
             finally:
                 await store.close()
 
-    mcp = MCPServer("enigram", instructions=INSTRUCTIONS, lifespan=lifespan or open_index)
+    mcp = _Server("enigram", instructions=INSTRUCTIONS, lifespan=lifespan or open_index)
 
     async def _open(ctx: Context[AppContext], workspace: str | None, minimum: str) -> AppContext:
         """The adapters of the workspace a tool call uses (its argument, else the connection's,
@@ -350,17 +390,19 @@ def create_server(
         name = caller.workspace_for(workspace or _connection_workspace(ctx), cfg.workspace)
         role = caller.role_in(name)
         if role is None:
-            raise ToolError(f"404: No workspace {name!r}")
+            raise _refusal(WorkspaceNotFound(f"No workspace {name!r}"), "404: ")
         if not at_least(role, minimum):
-            raise ToolError(f"403: needs the {minimum} role in workspace {name} (yours: {role})")
+            low = RoleTooLow(f"needs the {minimum} role in workspace {name} (yours: {role})")
+            raise _refusal(low, "403: ")
         if app.open_workspace is None:
             if name != cfg.workspace:
-                raise ToolError(f"404: No workspace {name!r}; this server serves {cfg.workspace}")
+                other = f"No workspace {name!r}; this server serves {cfg.workspace}"
+                raise _refusal(WorkspaceNotFound(other), "404: ")
         else:
             try:
                 app = await app.open_workspace(name)
             except NotFound as e:
-                raise ToolError(f"404: {e}") from e
+                raise _refusal(e, "404: ") from e
         return replace(app, cfg=app.cfg or cfg, deps=app.deps or deps)
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
@@ -413,11 +455,11 @@ def create_server(
             try:
                 cap = await query_allowance(app.store, app.cfg, key)
             except BudgetExceeded as e:
-                raise ToolError(f"429: {e}") from e
+                raise _refusal(e, "429: ") from e
         with metered(cap, "this query") as meter:
             try:
                 if resolve_scope(scope, repo) == "code" and app.code_graph is None:
-                    raise ToolError("Code questions need Postgres and an indexed repository")
+                    raise NotConfigured("Code questions need Postgres and an indexed repository")
                 graph = app.code_graph
 
                 async def repo_names() -> list[str]:
@@ -453,8 +495,7 @@ def create_server(
                 if app.store:
                     mode = scope_mode(scope, repo, QUERY_MODE)
                     await app.store.log_query("mcp", question, mode, error=str(e), api_key=key)
-                prefix = "429: " if isinstance(e, BudgetExceeded) else ""
-                raise ToolError(f"{prefix}{e}") from e
+                raise _refusal(e, "429: " if isinstance(e, BudgetExceeded) else "") from e
             finally:
                 if app.store and meter.total:
                     await app.store.add_tokens("query", key, meter.total)
@@ -488,7 +529,9 @@ def create_server(
     def memory_of(app: AppContext) -> MemoryRepository:
         memory = app.memory
         if memory is None:
-            raise ToolError("Memory needs the HTTP server (enigram api); stdio has no store")
+            raise _refusal(
+                NotConfigured("Memory needs the HTTP server (enigram api); stdio has no store")
+            )
         return memory
 
     @mcp.tool(
@@ -516,7 +559,7 @@ def create_server(
         try:
             memory_id, created_at = await memory_of(app).add(text, _api_key(ctx))
         except EnigramError as e:
-            raise ToolError(str(e)) from e
+            raise _refusal(e) from e
         return MemoryAdded(memory_id, created_at.isoformat())
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
@@ -537,7 +580,7 @@ def create_server(
         try:
             found = await memory_of(app).search(query, _api_key(ctx), limit)
         except EnigramError as e:
-            raise ToolError(str(e)) from e
+            raise _refusal(e) from e
         return MemoryResults(
             memories=[
                 MemoryHit(m.id, m.text, round(m.score, 4), m.created_at.isoformat())
@@ -570,25 +613,25 @@ def create_server(
         try:
             await forget_memory(memory_of(app), memory_id, _api_key(ctx), role)
         except EnigramError as e:
-            raise ToolError(str(e)) from e
+            raise _refusal(e) from e
         return f"Deleted memory {memory_id}"
 
     async def _repos(app: AppContext, repo: str | None) -> list[dict[str, Any]]:
         """The indexed repositories, or those with URL `repo` (every ref)."""
         if app.code_graph is None:
-            raise ToolError("This needs Postgres and an indexed repository")
+            raise _refusal(NotConfigured("This needs Postgres and an indexed repository"))
         repos = await app.code_graph.list_repos()
         if repo is None:
             return repos
         picked = [r for r in repos if r["url"] == repo]
         if not picked:
             urls = ", ".join(sorted({r["url"] for r in repos})) or "none"
-            raise ToolError(f"{repo} is not indexed; indexed: {urls}")
+            raise _refusal(RepoNotIndexed(f"{repo} is not indexed; indexed: {urls}"))
         return picked
 
     def notes_of(app: AppContext) -> AnnotationRepository:
         if app.notes is None:
-            raise ToolError("Annotations need Postgres")
+            raise _refusal(NotConfigured("Annotations need Postgres"))
         return app.notes
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
@@ -616,7 +659,7 @@ def create_server(
         try:
             result = await changes_since(app.code_graph, app.notes, repos, since)
         except EnigramError as e:
-            raise ToolError(str(e)) from e
+            raise _refusal(e) from e
         return ChangesSince(
             since=result["since"],
             repos=[
@@ -678,12 +721,12 @@ def create_server(
             except NotFound:
                 continue
             except EnigramError as e:  # ambiguous: the agent must narrow it down
-                raise ToolError(str(e)) from e
+                raise _refusal(e) from e
             resolved = True
             found = await notes.list(target_kind="symbol", repo_id=r["id"], target_ref=s.id)
             out += [_note_info(n, {r["id"]: r["url"]}) for n in found]
         if not resolved:
-            raise ToolError(f"No symbol {symbol!r} in the indexed repositories")
+            raise _refusal(NotFound(f"No symbol {symbol!r} in the indexed repositories"))
         return out
 
     @mcp.tool(
@@ -759,10 +802,12 @@ def create_server(
                 urls = ", ".join(
                     sorted({r["url"] + (f"@{r['ref']}" if r["ref"] else "") for r in indexed})
                 )
-                raise ToolError(f"pass repo (and ref): one of {urls or 'none indexed'}")
+                raise _refusal(
+                    EnigramError(f"pass repo (and ref): one of {urls or 'none indexed'}")
+                )
             repo_id, url = repos[0]["id"], repos[0]["url"]
         elif repo is not None or ref is not None:
-            raise ToolError("repo and ref are only for symbol targets")
+            raise _refusal(EnigramError("repo and ref are only for symbol targets"))
         key = _api_key(ctx)
         proposal = Proposal(
             target_kind=target_kind,
@@ -784,7 +829,7 @@ def create_server(
                 memory=app.memory,
             )
         except EnigramError as e:
-            raise ToolError(str(e)) from e
+            raise _refusal(e) from e
         return Proposed(note.id, note.status, note.target_ref, url)
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
@@ -866,22 +911,22 @@ def create_server(
             urls = ", ".join(
                 sorted({r["url"] + (f"@{r['ref']}" if r["ref"] else "") for r in indexed})
             )
-            raise ToolError(f"pass repo (and ref): one of {urls or 'none indexed'}")
+            raise _refusal(EnigramError(f"pass repo (and ref): one of {urls or 'none indexed'}"))
         if app.decider is None:
-            raise ToolError("check_change needs the decision layer (see DECISION_PROVIDER)")
+            off = "check_change needs the decision layer (see DECISION_PROVIDER)"
+            raise _refusal(NotConfigured(off))
         key = _api_key(ctx)
         cap = None
         if app.store:  # over HTTP: the daily and per-key caps, as for a query
             try:
                 cap = await query_allowance(app.store, app.cfg, key)
             except BudgetExceeded as e:
-                raise ToolError(f"429: {e}") from e
+                raise _refusal(e, "429: ") from e
         with metered(cap, "this check") as meter:
             try:
                 return await check_diff(app.decider, app.code_graph, notes, repos[0]["id"], diff)
             except EnigramError as e:
-                prefix = "429: " if isinstance(e, BudgetExceeded) else ""
-                raise ToolError(f"{prefix}{e}") from e
+                raise _refusal(e, "429: " if isinstance(e, BudgetExceeded) else "") from e
             finally:
                 if app.store and meter.total:
                     await app.store.add_tokens("query", key, meter.total)
@@ -890,7 +935,7 @@ def create_server(
         if app.terms is not None:
             return app.terms
         if app.store is None:
-            raise ToolError("The glossary needs Postgres")
+            raise _refusal(NotConfigured("The glossary needs Postgres"))
         return await (app.deps or deps).new_terms(app.store)
 
     async def _term_info(app: AppContext, term: Term) -> TermInfo:
@@ -936,7 +981,8 @@ def create_server(
         app = await _open(ctx, workspace, "viewer")
         term = await (await _terms(app)).find_name(name.strip())
         if term is None or term.status == "rejected":
-            raise ToolError(f"No term {name!r}; search_terms finds them by part of a word")
+            missing = f"No term {name!r}; search_terms finds them by part of a word"
+            raise _refusal(NotFound(missing))
         return await _term_info(app, term)
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
