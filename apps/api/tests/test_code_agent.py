@@ -1086,6 +1086,18 @@ async def test_an_unusable_repair_keeps_the_first_answer(cfg, graph, again):
     assert result.extra["citation_repair"]["action"] == "kept"
 
 
+async def test_a_repair_that_cites_after_the_full_stop_is_tagged_per_sentence(cfg, graph):
+    cite = f"src/app.controller.ts:7-17@{SHA[:12]}"
+    again = answer_reply(f"Only admins may load users. {cite} The office is closed on Sundays.")
+    chat = ScriptedChat([LOOK, answer_reply(UNCITED), again])
+
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit())
+
+    assert result.answer == (
+        f"Only admins may load users {cite} [code]. The office is closed on Sundays [unsupported]."
+    )
+
+
 async def test_a_repair_over_the_token_cap_stops_the_query(cfg, graph):
     class OverCap(ScriptedChat):
         async def chat(self, messages, **kw):
