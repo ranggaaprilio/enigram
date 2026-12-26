@@ -52,24 +52,21 @@ def pull_request_diff(base: str, head: str) -> str:
 
 
 def parts(diff: str) -> tuple[list[str], list[str]]:
-    """The diff in parts the API accepts, cut between files (a large file between its hunks), and
-    the files with a hunk too large for one. New files and files without hunks (only renamed)
-    hold no code that a note is on."""
+    """The diff in parts the API accepts, and the files too large for one. Cut between files only:
+    a symbol must be judged with all of its changes. New files and files without hunks (only
+    renamed) hold no code that a note is on."""
     out: list[str] = []
     too_large: list[str] = []
     for file in re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE):
         header, *hunks = re.split(r"^(?=@@ )", file, flags=re.MULTILINE)
         if not hunks or "\n--- /dev/null\n" in header:
             continue
-        fitting = [h for h in hunks if len(header) + len(h) <= PART_CHARS]
-        if len(fitting) < len(hunks):
+        if len(file) > PART_CHARS:
             too_large.append(header.split("\n")[0].removeprefix("diff --git "))
-        pieces = [file] if len(file) <= PART_CHARS else [header + h for h in fitting]
-        for piece in pieces:
-            if out and len(out[-1]) + len(piece) <= PART_CHARS:
-                out[-1] += piece
-            else:
-                out.append(piece)
+        elif out and len(out[-1]) + len(file) <= PART_CHARS:
+            out[-1] += file
+        else:
+            out.append(file)
     return out, too_large
 
 

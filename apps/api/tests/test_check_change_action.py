@@ -183,20 +183,17 @@ def test_a_fork_without_the_key_and_a_push_are_not_checked(run, enigram):
     assert enigram["asked"] == []
 
 
-def test_a_large_diff_is_cut_between_files_then_hunks():
+def test_a_large_diff_is_cut_between_files_only():
     parts = runpy.run_path(str(SCRIPT))["parts"]
     head = "diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n"
     hunk = "@@ -1 +1 @@\n-a\n+" + "b" * 90_000 + "\n"
     sent, too_large = parts("".join(head.format(n) + hunk for n in "xyz"))
     assert [p.count("diff --git") for p in sent] == [2, 1] and too_large == []
 
-    huge = "@@ -9 +9 @@\n-a\n+" + "b" * 200_001 + "\n"
-    sent, too_large = parts(head.format("big") + hunk * 3 + huge)
-    assert [p.count("@@ -1") for p in sent] == [2, 1]
-    assert all(p.startswith("diff --git a/big") for p in sent)
-    assert too_large == ["a/big b/big"]
+    # Hunks of one file may change one symbol, so they are never judged apart.
+    assert parts(head.format("big") + hunk * 3) == ([], ["a/big b/big"])
     new = "diff --git a/n b/n\nnew file mode 100644\n--- /dev/null\n+++ b/n\n"
-    assert parts(new + huge) == ([], [])
+    assert parts(new + hunk * 3) == ([], [])
 
 
 @pytest.mark.parametrize(("strict", "code"), [("false", 0), ("true", 1)])
