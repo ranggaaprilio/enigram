@@ -9,11 +9,14 @@ import asyncpg
 import pytest
 from code_fakes import FakeAuditLog, FakePrincipals
 from manifest_files import save_manifest
-from test_api import LAPTOP_KEY, WEB_KEY, _bearer, _upload, fake_memory, keyed_env  # noqa: F401
+from test_api import LAPTOP_KEY, WEB_KEY, _bearer, _mcp, _upload, fake_memory, keyed_env  # noqa: F401
 from test_worker import FakeJobStore
 
 from enigram.adapters.driven.postgres_audit import PostgresAuditLog
 from enigram.application.audit import record
+from enigram.domain.access import check_principal_name
+from enigram.domain.audit import ANONYMOUS, CLI, SERVER
+from enigram.domain.errors import EnigramError
 
 URL = "https://github.com/org/app"
 
@@ -51,6 +54,32 @@ def test_members_and_keys(admin_env):
         ("default", "web", "key.revoke", "bot", {}),
     ]
     assert key not in str(store.audit.events)
+
+
+@pytest.mark.parametrize("actor", [CLI, SERVER, ANONYMOUS])
+def test_no_key_can_be_named_like_a_system_actor(admin_env, actor):
+    client, _ = admin_env
+    with pytest.raises(EnigramError):
+        check_principal_name(actor)
+    assert client.post("/keys", json={"name": actor, "role": "viewer"}).status_code == 422
+
+
+def test_a_memory_is_recorded_when_deleted_over_rest_and_over_mcp(admin_env):
+    client, store = admin_env
+
+    def tool(name, arguments):
+        done = _mcp(client, "tools/call", {"name": name, "arguments": arguments}, {})
+        assert '"isError":true' not in done.text.replace(" ", ""), done.text
+
+    tool("add_memory", {"text": "one"})
+    tool("add_memory", {"text": "two"})
+    first, second = sorted(m["id"] for m in client.get("/memories").json())
+    tool("delete_memory", {"memory_id": first})
+    assert client.delete(f"/memories/{second}").status_code == 204
+    assert _seen(store) == [
+        ("default", "web", "memory.delete", str(first), {}),
+        ("default", "web", "memory.delete", str(second), {}),
+    ]
 
 
 def test_a_refused_change_is_not_recorded(admin_env):
@@ -149,8 +178,8 @@ def test_a_log_that_cannot_be_written_does_not_undo_the_change(admin_env, monkey
 def test_keys_from_the_environment_are_recorded_at_start(keyed_env):  # noqa: F811
     _, store, _ = keyed_env
     assert _seen(store) == [
-        (None, "server", "key.import", "laptop-a", {}),
-        (None, "server", "key.import", "web", {}),
+        (None, SERVER, "key.import", "laptop-a", {}),
+        (None, SERVER, "key.import", "web", {}),
     ]
 
 
@@ -184,11 +213,11 @@ async def test_the_cli_records_its_changes(pg_cfg, monkeypatch):
         await _principals(pg_cfg, Namespace(principals_command=command, name="bot", **extra))
 
     assert [(e.workspace, e.actor, e.action, e.details) for e in audit.events] == [
-        ("default", "cli", "key.create", {"role": "viewer"}),
-        ("default", "cli", "member.role", {"role": "admin"}),
-        ("default", "cli", "member.remove", {"role": None}),
-        (None, "cli", "owner.set", {"owner": True}),
-        (None, "cli", "key.revoke", {}),
+        ("default", CLI, "key.create", {"role": "viewer"}),
+        ("default", CLI, "member.role", {"role": "admin"}),
+        ("default", CLI, "member.remove", {"role": None}),
+        (None, CLI, "owner.set", {"owner": True}),
+        (None, CLI, "key.revoke", {}),
     ]
 
 
@@ -201,7 +230,7 @@ async def test_the_log_in_postgres():
         await audit.ensure_schema()
         await record(audit, ws, "web", "member.role", "ann", old=None, role="admin")
         await record(audit, other, "web", "key.create", "bot")
-        await record(audit, None, "cli", "owner.set", ws, owner=True)
+        await record(audit, None, CLI, "owner.set", ws, owner=True)
         await record(audit, ws, "web", "note.delete", "7", on="src/a.ts#f")
 
         mine = await audit.list(ws)

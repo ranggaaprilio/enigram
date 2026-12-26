@@ -18,6 +18,7 @@ from pydantic import Field
 from enigram.adapters.driving.workspaces import WORKSPACE_HEADER
 from enigram.application.annotations import Proposal, resolve_symbol
 from enigram.application.annotations import propose_annotation as propose_note
+from enigram.application.audit import record
 from enigram.application.budget import query_allowance
 from enigram.application.change_check import ChangeCheck
 from enigram.application.change_check import check_change as check_diff
@@ -46,6 +47,7 @@ from enigram.application.documents import documents_overview
 from enigram.application.memory import delete_memory as forget_memory
 from enigram.application.ports import (
     AnnotationRepository,
+    AuditLog,
     CodeEmbedder,
     CodeGraphRepository,
     ConflictRepository,
@@ -71,6 +73,7 @@ from enigram.domain.annotation import (
     note_line,
 )
 from enigram.domain.answer import QUERY_MODE, ContextChunk, Source
+from enigram.domain.audit import ANONYMOUS
 from enigram.domain.budget import BudgetExceeded, metered
 from enigram.domain.code import ENTRYPOINT_KINDS, LINK_KINDS, SYMBOL_KINDS
 from enigram.domain.errors import (
@@ -122,6 +125,7 @@ class AppContext:
     engine: KnowledgeEngine
     store: JobRepository | None = None  # set over HTTP: queries are logged, jobs show in documents
     memory: MemoryRepository | None = None  # set over HTTP: memories belong to an API key
+    audit: AuditLog | None = None  # set over HTTP, as memory
     code_graph: CodeGraphRepository | None = None  # needs Postgres
     notes: AnnotationRepository | None = None  # needs Postgres
     decider: DecisionProvider | None = None  # the abstain guard and the route; None skips them
@@ -634,6 +638,9 @@ def create_server(
             await forget_memory(memory_of(app), memory_id, _api_key(ctx), role)
         except EnigramError as e:
             raise _refusal(e) from e
+        if app.audit is not None:
+            actor = _api_key(ctx) or ANONYMOUS
+            await record(app.audit, app.cfg.workspace, actor, "memory.delete", str(memory_id))
         return f"Deleted memory {memory_id}"
 
     async def _repos(

@@ -120,6 +120,7 @@ from enigram.config import Config
 from enigram.domain.access import OPEN, Caller, at_least
 from enigram.domain.annotation import ANNOTATION_MAX_CHARS, Annotation
 from enigram.domain.answer import QUERY_MODE, QueryResult
+from enigram.domain.audit import ANONYMOUS, SERVER
 from enigram.domain.budget import BudgetExceeded, metered
 from enigram.domain.chunk import SOURCE_SUFFIXES, book_name
 from enigram.domain.errors import (
@@ -499,7 +500,7 @@ def _actor(request: Request) -> str:
 async def _audit(
     request: Request, ws: Workspace, action: str, target: object, **details: Any
 ) -> None:
-    name, actor = ws.cfg.workspace, _actor(request)
+    name, actor = ws.cfg.workspace, _key_name(request) or ANONYMOUS
     await record(request.app.state.audit, name, actor, action, str(target), **details)
 
 
@@ -598,6 +599,7 @@ def create_app(
             engine=await workspaces.engine(ws),
             store=ws.store,
             memory=ws.memory,
+            audit=app.state.audit,
             code_graph=ws.code_graph,
             notes=ws.notes,
             decider=ws.decider,
@@ -656,7 +658,7 @@ def create_app(
                 if cfg.api_keys:
                     names = [w["name"] for w in await workspaces.list()]
                     for name in await import_env_keys(app.state.principals, cfg, names):
-                        await record(app.state.audit, None, "server", "key.import", name)
+                        await record(app.state.audit, None, SERVER, "key.import", name)
                 # A mounted app's own lifespan never runs, so the MCP session manager starts here.
                 async with mcp.session_manager.run():
                     yield
@@ -906,7 +908,7 @@ def create_app(
         if row is None:
             raise HTTPException(409, f"Workspace {body.name!r} already exists")
         log.info("[api] workspace %s created by %s", body.name, _actor(request))
-        actor = _actor(request)
+        actor = _key_name(request) or ANONYMOUS
         await record(request.app.state.audit, body.name, actor, "workspace.create", body.name)
         return jsonable_encoder(row)
 

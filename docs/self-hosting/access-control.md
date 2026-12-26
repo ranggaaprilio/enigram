@@ -97,8 +97,8 @@ with `enigram principals role`.
 ## Audit log
 
 `GET /audit` shows an admin who changed what in the workspace, newest first. Every entry has the
-actor (a key's or person's name, `cli`, `server`, or `anonymous` without access control), the
-action, its target, a few details and the time. Refused changes are not in it.
+actor (a key's or person's name, or `system:cli`, `system:server`, `system:anonymous` without
+access control: names no key can have), the action, its target, a few details and the time. Refused changes are not in it.
 
 | Recorded | Actions |
 |---|---|
