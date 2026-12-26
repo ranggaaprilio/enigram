@@ -125,6 +125,14 @@ def git_env(home: Path, token: str | None = None) -> dict[str, str]:
     }
 
 
+# What git says when the network or the host is the problem, not the repository.
+_GIT_TEMPORARY = re.compile(
+    r"could not resolve host|failed to connect|timed out|connection (reset|refused|was closed)"
+    r"|early eof|hung up unexpectedly|unexpected disconnect|returned error: (408|429|5\d\d)",
+    re.IGNORECASE,
+)
+
+
 def git_failure(command: str, stderr: str, url: str, token: str | None) -> EnigramError:
     """The error for a failed clone, fetch or ls-remote, with the token scrubbed."""
     if "could not read Username" in stderr or "Authentication failed" in stderr:
@@ -136,7 +144,10 @@ def git_failure(command: str, stderr: str, url: str, token: str | None) -> Enigr
         )
         return EnigramError(f"git {command} failed: {url} does not exist or is private ({why})")
     lines = scrub(stderr, token).strip().splitlines()
-    return EnigramError(f"git {command} failed: {lines[-1] if lines else 'no output'}")
+    return EnigramError(
+        f"git {command} failed: {lines[-1] if lines else 'no output'}",
+        temporary=bool(_GIT_TEMPORARY.search(stderr)),
+    )
 
 
 def clone(url: str, ref: str | None, dest: Path, token: str | None = None) -> None:
@@ -155,7 +166,9 @@ def clone(url: str, ref: str | None, dest: Path, token: str | None = None) -> No
             check=False,
         )
     except subprocess.TimeoutExpired as e:
-        raise EnigramError(f"git clone took longer than {REPO_CLONE_TIMEOUT_SECS} s") from e
+        raise EnigramError(
+            f"git clone took longer than {REPO_CLONE_TIMEOUT_SECS} s", temporary=True
+        ) from e
     if done.returncode != 0:
         raise git_failure("clone", done.stderr, url, token)
 
@@ -367,6 +380,7 @@ async def index_repo(
         "files": len(files),
         "indexed": sorted(b for b, s in statuses.items() if s == "indexed"),
         "failed": sorted(b for b, s in statuses.items() if s == "failed"),
+        "unfinished": sorted(run.unfinished) if run else [],
         "unchanged": len(run.up_to_date) if run else 0,
         "deleted": removed,
         "reindexed": changed,

@@ -383,6 +383,28 @@ describe('Pipeline', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1 in progress')
   })
 
+  it('says why a sync waits and when it is tried again', async () => {
+    routes({
+      'GET /api/stats/repos': { body: [REPO] },
+      'GET /api/jobs': {
+        body: [
+          repoJob({
+            status: 'queued',
+            error: 'git clone failed: Could not resolve host',
+            attempts: 1,
+            run_after: '2026-10-26T07:01:05Z',
+          }),
+        ],
+      },
+    })
+    page()
+
+    expect(
+      await screen.findByText(/^Try 1 failed, next at .+: git clone failed: Could not resolve host$/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Waiting for the worker')).toBeNull()
+  })
+
   it('shows why a repository was refused', async () => {
     routes({
       'POST /api/repos': {

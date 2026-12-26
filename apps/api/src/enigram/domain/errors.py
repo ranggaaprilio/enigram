@@ -1,13 +1,22 @@
 class EnigramError(Exception):
     """Base error with a message the user can act on. `code` is what a client may branch on: a
     published code never changes its meaning (docs/reference/errors.md). `fix` is one sentence on
-    what to do about it, when that is known."""
+    what to do about it, when that is known. `temporary`: it may well pass by itself, so the
+    worker tries the job again (is_temporary)."""
 
     code = "failed"
     fix: str | None = None
 
-    def __init__(self, message: str = "", *, code: str | None = None, fix: str | None = None):
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        code: str | None = None,
+        fix: str | None = None,
+        temporary: bool = False,
+    ):
         super().__init__(message)
+        self.temporary = temporary
         self.code = code or self.code
         self.fix = fix or self.fix
 
@@ -62,3 +71,50 @@ class NotConfigured(EnigramError):
     """The server runs without the part this needs; asking again does not help."""
 
     code = "not_configured"
+
+
+# Failures of the network or a busy service, by class name: the domain cannot import the SDKs
+# that raise them (httpx, openai, voyageai, botocore, asyncpg).
+_TEMPORARY_ERRORS = frozenset(
+    {
+        "TransportError",
+        "APIConnectionError",
+        "Timeout",
+        "TryAgain",
+        "RateLimitError",
+        "ServerError",
+        "ServiceUnavailableError",
+        "EndpointConnectionError",
+        "ConnectionClosedError",
+        "HTTPClientError",
+        "PostgresConnectionError",
+        "CannotConnectNowError",
+    }
+)
+
+
+def temporary_status(status: object) -> bool:
+    """An HTTP status that may differ on the next try: a timeout, a rate limit, a server error."""
+    return isinstance(status, int) and (status in (408, 429) or 500 <= status <= 599)
+
+
+def is_temporary(error: BaseException | None) -> bool:
+    """`error` or one it was raised from is a timeout, a lost connection, a 429 or a 5xx, or was
+    marked `temporary` where it was raised. Anything else would fail the same way again."""
+    while error is not None:
+        response = getattr(error, "response", None)  # botocore's ClientError: a dict
+        meta = response.get("ResponseMetadata", {}) if isinstance(response, dict) else {}
+        statuses = (
+            getattr(error, "status_code", None),
+            getattr(error, "http_status", None),
+            meta.get("HTTPStatusCode"),
+        )
+        if (
+            getattr(error, "temporary", False)
+            or isinstance(error, TimeoutError | ConnectionError)
+            or any(temporary_status(s) for s in statuses)
+            or any(c.__name__ in _TEMPORARY_ERRORS for c in type(error).__mro__)
+        ):
+            return True
+        error = error.__cause__
+    return False

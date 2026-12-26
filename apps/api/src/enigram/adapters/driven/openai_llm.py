@@ -16,7 +16,7 @@ from enigram.adapters.driven.jev_decider import check_jev
 from enigram.application.ports import ChatReply, ToolCall
 from enigram.config import Config
 from enigram.domain.budget import counting_cancelled, record_usage
-from enigram.domain.errors import EnigramError, ProviderUnavailableError
+from enigram.domain.errors import EnigramError, ProviderUnavailableError, temporary_status
 from enigram.domain.llm_output import repair_relation_lines, strip_think
 
 log = logging.getLogger(__name__)
@@ -213,7 +213,8 @@ async def _list_models(name: str, base_url: str, api_key: str) -> list[str] | No
         return None
     if resp.status_code != 200:
         raise ProviderUnavailableError(
-            f"GET /models returned {resp.status_code}: {resp.text[:200]}"
+            f"GET /models returned {resp.status_code}: {resp.text[:200]}",
+            temporary=temporary_status(resp.status_code),
         )
     return [m["id"] for m in resp.json().get("data", [])]
 

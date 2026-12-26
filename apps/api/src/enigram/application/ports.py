@@ -96,7 +96,8 @@ class JobRepository(Protocol):
     async def enqueue(self, kind: str, payload: dict[str, Any]) -> "Job": ...
 
     async def claim(self) -> "Job | None":
-        """The oldest queued job, now running; two claimers never get the same job."""
+        """The oldest queued job that need not wait (retry_later), now running and with one more
+        attempt; two claimers never get the same job."""
         ...
 
     async def finish(
@@ -107,12 +108,19 @@ class JobRepository(Protocol):
         error: str | None = None,
     ) -> None: ...
 
+    async def retry_later(
+        self, job_id: int, delay_secs: int, error: str, result: dict[str, Any] | None = None
+    ) -> None:
+        """Queued again, not to be claimed before `delay_secs` from now."""
+        ...
+
     async def set_progress(self, job_id: int, progress: dict[str, Any]) -> None:
         """A running job's current stage, read by the Pipeline page."""
         ...
 
     async def requeue_running(self) -> int:
-        """Jobs a stopped worker left running; only safe while holding worker_lock."""
+        """Jobs a stopped worker left running, queued again; failed when that was their last
+        attempt. The number queued. Only safe while holding worker_lock."""
         ...
 
     async def get_job(self, job_id: int) -> "Job | None": ...

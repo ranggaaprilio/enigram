@@ -32,13 +32,31 @@ from enigram.application.staleness import expire_verify_by
 from enigram.bootstrap import build_deps
 from enigram.config import Config
 from enigram.domain.budget import BUDGET_EXCEEDED, metered
-from enigram.domain.errors import EnigramError
-from enigram.domain.job import Job
+from enigram.domain.errors import EnigramError, is_temporary
+from enigram.domain.job import MAX_ATTEMPTS, RETRY_DELAYS, Job
 
 log = logging.getLogger(__name__)
 
 POLL_SECS = 2.0
 TRIGGER_KEYS = ("pushed_at", "received_at", "expected_sha")
+
+
+async def _failed(
+    store: JobRepository,
+    job: Job,
+    error: str,
+    result: dict[str, Any] | None = None,
+    *,
+    temporary: bool,
+) -> None:
+    """The job failed: queued again after a pause when the cause may pass and it has attempts
+    left, else failed for good. Every kind sent here can be run again from the start."""
+    if temporary and job.attempts < MAX_ATTEMPTS:
+        delay = RETRY_DELAYS[max(job.attempts, 1) - 1]
+        await store.retry_later(job.id, delay, error, result)
+        log.info("[worker] job %d: attempt %d failed, next in %d s", job.id, job.attempts, delay)
+        return
+    await store.finish(job.id, "failed", result=result, error=error)
 
 
 async def _run_graph_job(store: JobRepository, deps: Deps, job: Job) -> Job:
@@ -50,6 +68,7 @@ async def _run_graph_job(store: JobRepository, deps: Deps, job: Job) -> Job:
             result["query_cache_rows_cleared"] = await engine.clear_query_cache()
     except Exception as e:  # noqa: BLE001 - one bad job must not stop the worker
         log.exception("[worker] job %d failed", job.id)
+        # Not tried again: a person waits for it, and an edit that got half way would not repeat.
         await store.finish(job.id, "failed", error=str(e))
         return job
     await store.finish(job.id, "done", result=result)
@@ -67,7 +86,7 @@ async def _run_delete_job(cfg: Config, store: JobRepository, deps: Deps, job: Jo
             result["query_cache_rows_cleared"] = await engine.clear_query_cache()
     except Exception as e:  # noqa: BLE001 - one bad job must not stop the worker
         log.exception("[worker] job %d failed", job.id)
-        await store.finish(job.id, "failed", error=str(e))
+        await _failed(store, job, str(e), temporary=is_temporary(e))
         return job
     await store.finish(job.id, "done", result=result)
     log.info("[worker] job %d: done", job.id)
@@ -111,7 +130,7 @@ async def _run_repo_job(
         )
     except Exception as e:  # noqa: BLE001 - one bad job must not stop the worker
         log.exception("[worker] job %d failed", job.id)
-        await store.finish(job.id, "failed", error=str(e))
+        await _failed(store, job, str(e), temporary=is_temporary(e))
         return job
     # What started the job and when, for the push -> indexed latency.
     result = {
@@ -120,10 +139,12 @@ async def _run_repo_job(
         **{k: job.payload[k] for k in TRIGGER_KEYS if k in job.payload},
     }
     failed = result["failed"]
-    status = "failed" if failed else "done"
-    error = f"{len(failed)} documents failed: {', '.join(failed[:5])}" if failed else None
-    await store.finish(job.id, status, result=result, error=error)
-    log.info("[worker] job %d: %s", job.id, status)
+    if failed:
+        error = f"{len(failed)} documents failed: {', '.join(failed[:5])}"
+        await _failed(store, job, error, result, temporary=bool(result.get("unfinished")))
+        return job
+    await store.finish(job.id, "done", result=result)
+    log.info("[worker] job %d: done", job.id)
     return job
 
 
@@ -142,7 +163,7 @@ async def _run_delete_repo_job(
         result = await delete_repo_job(cfg, graph, notes, repo_id)
     except Exception as e:  # noqa: BLE001 - one bad job must not stop the worker
         log.exception("[worker] job %d failed", job.id)
-        await store.finish(job.id, "failed", error=str(e))
+        await _failed(store, job, str(e), temporary=is_temporary(e))
         return job
     await store.finish(job.id, "done", result=result)
     log.info("[worker] job %d: done", job.id)
@@ -177,7 +198,7 @@ async def _run_conflicts_job(
         )
     except Exception as e:  # noqa: BLE001 - one bad job must not stop the worker
         log.exception("[worker] job %d failed", job.id)
-        await store.finish(job.id, "failed", error=str(e))
+        await _failed(store, job, str(e), temporary=is_temporary(e))
         return job
     await store.finish(job.id, "done", result=report)
     log.info("[worker] job %d: done", job.id)
@@ -262,7 +283,8 @@ async def run_job(
     that repository jobs fill, `notes` the annotations they check, `decider` the decision layer
     that checks flagged notes for conflicts, `conflicts` where detect_conflicts stores its
     results. A job stops with status budget_exceeded when the daily budget is already used up or
-    it crosses MAX_TOKENS_PER_JOB; re-queue it by hand once the budget allows."""
+    it crosses MAX_TOKENS_PER_JOB; re-queue it by hand once the budget allows. The cap holds for
+    each attempt of a job that is tried again (_failed)."""
     if message := await daily_exhausted(store, cfg):
         log.warning("[worker] job %d not run: %s", job.id, message)
         await store.finish(job.id, BUDGET_EXCEEDED, error=message)
@@ -318,7 +340,7 @@ async def _dispatch(
             run = await run_index(cfg, deps, state, folder, only=[book])
     except Exception as e:  # noqa: BLE001 - one bad job must not stop the worker
         log.exception("[worker] job %d failed", job.id)
-        await store.finish(job.id, "failed", error=str(e))
+        await _failed(store, job, str(e), temporary=is_temporary(e))
         return job
 
     entry = run.books.get(book)
@@ -326,11 +348,14 @@ async def _dispatch(
         status = "done"
         await store.finish(job.id, status, result={"status": "indexed", "up_to_date": True})
     else:
-        status = "failed" if entry.get("status") == "failed" else "done"
         report = str(run.report_path) if run.report_path else None
-        await store.finish(
-            job.id, status, result={**entry, "report": report}, error=entry.get("error")
-        )
+        result = {**entry, "report": report}
+        if entry.get("status") == "failed":
+            error = entry.get("error") or "failed"
+            await _failed(store, job, error, result, temporary=book in run.unfinished)
+            return job
+        status = "done"
+        await store.finish(job.id, status, result=result, error=entry.get("error"))
     log.info("[worker] job %d: %s", job.id, status)
     return job
 

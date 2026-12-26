@@ -14,7 +14,7 @@ from enigram.application.files import file_sha256
 from enigram.application.ports import BlobStore, Deps, IndexState, KnowledgeEngine
 from enigram.config import CHUNK_TOKENIZER, Config
 from enigram.domain.chunk import PARSER_VERSION, SOURCE_SUFFIXES, Chunk, book_name, citation_path
-from enigram.domain.errors import EnigramError
+from enigram.domain.errors import EnigramError, is_temporary
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +26,9 @@ class IndexRun:
     books: dict[str, dict[str, Any]] = field(default_factory=dict)
     up_to_date: list[str] = field(default_factory=list)
     report_path: Path | None = None
+    # Failed books another run may well finish: chunks the engine left undone (it swallows its
+    # provider's errors; the finished ones are skipped), or a temporary failure.
+    unfinished: set[str] = field(default_factory=set)
 
     @property
     def any_failed(self) -> bool:
@@ -313,7 +316,9 @@ async def _insert_book(engine: KnowledgeEngine, state: IndexState, book: str) ->
 
 async def _insert_all(
     state: IndexState, deps: Deps, manifest: dict[str, Any], books: list[str]
-) -> None:
+) -> set[str]:
+    """Returns the books another run may finish (IndexRun.unfinished)."""
+    unfinished: set[str] = set()
     # require_index=False: the first run has no index yet.
     async with deps.open_engine(require_index=False) as engine:
         for book in books:
@@ -326,13 +331,17 @@ async def _insert_all(
                 not_done = counts["failed"] + counts["missing"] + counts["other"]
                 entry.update(docs=counts, status="failed" if not_done else "indexed", error=None)
                 if not_done:
+                    unfinished.add(book)
                     entry["error"] = f"insert: {not_done} documents not processed"
             except Exception as e:  # noqa: BLE001 - one bad document must not stop the others
                 log.exception("[insert] %s failed", book)
+                if is_temporary(e):
+                    unfinished.add(book)
                 entry.update(status="failed", error=f"insert: {e}")
             entry["insert_secs"] = round(time.perf_counter() - start, 1)
             entry["updated_at"] = _now()
             await state.save_manifest(manifest)
+    return unfinished
 
 
 async def run_index(
@@ -362,8 +371,8 @@ async def run_index(
     await deps.check_llm()
     await _parse_all(state, deps, todo, manifest, pages)
     books = [book_name(p) for p in todo]
-    await _insert_all(state, deps, manifest, books)
+    unfinished = await _insert_all(state, deps, manifest, books)
 
-    run = IndexRun(books={b: manifest["books"][b] for b in books}, up_to_date=up_to_date)
+    run = IndexRun({b: manifest["books"][b] for b in books}, up_to_date, unfinished=unfinished)
     run.report_path = report.build_report(cfg, await deps.load_graph(), manifest)
     return run

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import type { Job } from '../../api'
+import { formatTime } from '../../format'
 import { cn } from '@/lib/utils'
 import { STEP_LABEL, stepsOf } from './sources'
 
@@ -103,7 +104,13 @@ export default function SyncProgress({ job }: { job: Job }) {
         )}
       </div>
       <p className="m-0 flex flex-wrap gap-x-2 text-[12px] text-muted-foreground tabular-nums">
-        <span>{queued ? 'Waiting for the worker' : `${STEP_LABEL[steps[current]]}…`}</span>
+        <span className="[overflow-wrap:anywhere]">
+          {queued && job.run_after
+            ? `Try ${job.attempts} failed, next at ${formatTime(job.run_after)}: ${job.error}`
+            : queued
+              ? 'Waiting for the worker'
+              : `${STEP_LABEL[steps[current]]}…`}
+        </span>
         {found && <span>· found {found}</span>}
         <span className="ml-auto">{elapsed}</span>
       </p>

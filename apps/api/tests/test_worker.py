@@ -1,6 +1,6 @@
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from local_blob_store import LocalBlobStore, books_dir
@@ -8,8 +8,9 @@ from local_blob_store import LocalBlobStore, books_dir
 from enigram.adapters.driving import worker
 from enigram.adapters.driving.workspaces import Workspaces
 from enigram.application.indexing import IndexRun
+from enigram.domain.budget import record_usage
 from enigram.domain.errors import EnigramError
-from enigram.domain.job import ACTIVE, Job
+from enigram.domain.job import ACTIVE, MAX_ATTEMPTS, Job
 
 
 class FakeJobStore:
@@ -46,8 +47,26 @@ class FakeJobStore:
         return self.jobs[i]
 
     async def claim(self):
-        job = next((j for j in self.jobs if j.status == "queued"), None)
-        return self._set(job.id, status="running", started_at=datetime.now(UTC)) if job else None
+        job = next((j for j in self.jobs if self._ready(j)), None)
+        return self._start(job) if job else None
+
+    @staticmethod
+    def _ready(job):
+        return job.status == "queued" and (not job.run_after or job.run_after <= datetime.now(UTC))
+
+    def _start(self, job):
+        started = {"status": "running", "started_at": datetime.now(UTC), "error": None}
+        return self._set(job.id, **started, attempts=job.attempts + 1, run_after=None)
+
+    async def retry_later(self, job_id, delay_secs, error, result=None):
+        after = datetime.now(UTC) + timedelta(seconds=delay_secs)
+        self._set(
+            job_id, status="queued", started_at=None, error=error, result=result, run_after=after
+        )
+
+    def due(self, job_id):
+        """The pause of a job that waits for its next attempt is over."""
+        self._set(job_id, run_after=datetime.now(UTC))
 
     async def finish(self, job_id, status, result=None, error=None):
         self._set(job_id, status=status, result=result, error=error, finished_at=datetime.now(UTC))
@@ -58,8 +77,9 @@ class FakeJobStore:
     async def requeue_running(self):
         running = [j for j in self.jobs if j.status == "running"]
         for job in running:
-            self._set(job.id, status="queued", started_at=None)
-        return len(running)
+            left = job.attempts < MAX_ATTEMPTS
+            self._set(job.id, status="queued" if left else "failed", started_at=None)
+        return sum(j.attempts < MAX_ATTEMPTS for j in running)
 
     async def get_job(self, job_id):
         return next((j for j in self.jobs if j.id == job_id), None)
@@ -126,11 +146,11 @@ class FakeJobStore:
         return [s for s in self.family if s.workspace in self.workspaces]
 
     async def claim_any(self):
-        queued = [(j.id, s) for s in self._registered() for j in s.jobs if j.status == "queued"]
+        queued = [(j.id, s) for s in self._registered() for j in s.jobs if s._ready(j)]
         if not queued:
             return None
         job_id, owner = min(queued, key=lambda q: q[0])
-        return owner._set(job_id, status="running", started_at=datetime.now(UTC))
+        return owner._start(await owner.get_job(job_id))
 
     async def requeue_running_any(self):
         return sum([await s.requeue_running() for s in self._registered()])
@@ -895,3 +915,101 @@ async def test_detect_conflicts_job_needs_postgres(cfg, store, deps):
     await worker.process_next(cfg, store, deps)
     failed = await store.get_job(job.id)
     assert failed.status == "failed" and "Postgres" in failed.error
+
+
+async def _run_until_finished(cfg, store, deps, job_id):
+    """The (attempts, seconds to wait) after each failed attempt, then the finished job."""
+    waits = []
+    while (job := await store.get_job(job_id)).status == "queued":
+        if job.run_after:
+            assert await store.claim() is None  # not before its pause is over
+            waits.append((job.attempts, round((job.run_after - datetime.now(UTC)).total_seconds())))
+            store.due(job_id)
+        await worker.process_next(cfg, store, deps)
+    return waits, job
+
+
+def _failing(monkeypatch, *outcomes):
+    """index_repo raises each exception in turn, then succeeds."""
+    left = list(outcomes)
+
+    async def fake_index_repo(*args, **kw):
+        if left:
+            raise left.pop(0)
+        return {"failed": [], "code": {}}
+
+    monkeypatch.setattr(worker, "index_repo", fake_index_repo)
+
+
+GIT_DOWN = EnigramError("git clone failed: Could not resolve host", temporary=True)
+
+
+async def test_a_temporary_failure_is_tried_again_and_then_succeeds(cfg, store, deps, monkeypatch):
+    _failing(monkeypatch, GIT_DOWN, GIT_DOWN)
+    job = await store.enqueue("index_repo", {"url": "https://github.com/org/app"})
+
+    waits, done = await _run_until_finished(cfg, store, deps, job.id)
+
+    assert waits == [(1, 60), (2, 300)]
+    assert (done.status, done.attempts, done.error) == ("done", 3, None)
+
+
+async def test_the_third_temporary_failure_is_final(cfg, store, deps, monkeypatch):
+    _failing(monkeypatch, *[GIT_DOWN] * 5)
+    job = await store.enqueue("index_repo", {"url": "https://github.com/org/app"})
+
+    _, done = await _run_until_finished(cfg, store, deps, job.id)
+
+    assert (done.status, done.attempts, done.error) == ("failed", 3, str(GIT_DOWN))
+
+
+async def test_a_lasting_failure_is_not_tried_again(cfg, store, deps, monkeypatch):
+    _failing(monkeypatch, EnigramError("https://x does not exist or is private"))
+    job = await store.enqueue("index_repo", {"url": "https://github.com/org/app"})
+
+    waits, done = await _run_until_finished(cfg, store, deps, job.id)
+
+    assert (waits, done.status, done.attempts) == ([], "failed", 1)
+
+
+@pytest.mark.parametrize(("unfinished", "attempts"), [(["a"], 3), ([], 1)])
+async def test_failed_documents_are_tried_again_when_another_run_may_finish_them(
+    cfg, store, deps, monkeypatch, unfinished, attempts
+):
+    async def fake_index_repo(*args, **kw):
+        return {"failed": ["a"], "unfinished": unfinished, "code": {}}
+
+    monkeypatch.setattr(worker, "index_repo", fake_index_repo)
+    job = await store.enqueue("index_repo", {"url": "https://github.com/org/app"})
+
+    _, done = await _run_until_finished(cfg, store, deps, job.id)
+
+    assert (done.status, done.attempts) == ("failed", attempts)
+    assert done.result["failed"] == ["a"] and done.error == "1 documents failed: a"
+
+
+async def test_a_graph_edit_is_not_tried_again(cfg, store, deps, monkeypatch):
+    async def broken(*args):
+        raise TimeoutError("busy")
+
+    monkeypatch.setattr(worker, "apply_graph_job", broken)
+    job = await store.enqueue("graph_merge", {})
+    await worker._run_graph_job(store, deps, await store.claim())
+    assert (await store.get_job(job.id)).status == "failed"
+
+
+async def test_a_job_over_its_token_cap_is_not_tried_again(cfg, store, deps, monkeypatch):
+    async def spends_then_times_out(*args, **kw):
+        try:
+            record_usage(10_000, 0)
+        except EnigramError:
+            pass  # LightRAG swallows it too, and reports the document as unfinished
+        return {"failed": ["a"], "unfinished": ["a"], "code": {}}
+
+    monkeypatch.setattr(worker, "index_repo", spends_then_times_out)
+    job = await store.enqueue("index_repo", {"url": "https://github.com/org/app"})
+
+    await worker.process_next(replace(cfg, max_tokens_per_job=1000), store, deps)
+
+    done = await store.get_job(job.id)
+    assert (done.status, done.result["failed"]) == ("budget_exceeded", ["a"])

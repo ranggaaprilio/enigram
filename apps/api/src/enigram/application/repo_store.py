@@ -20,7 +20,6 @@ from enigram.application.agent_loop import (
     SKIP_DIRS,
 )
 from enigram.application.ddl_index import UPLOADED_DIR
-from enigram.application.repo_auth import scrub
 from enigram.application.repo_sync import (
     REPO_CLONE_TIMEOUT_SECS,
     check_ref,
@@ -73,13 +72,10 @@ def _run(
             check=False,
         )
     except subprocess.TimeoutExpired as e:
-        raise EnigramError(f"git {command} took longer than {timeout} s") from e
+        raise EnigramError(f"git {command} took longer than {timeout} s", temporary=True) from e
     if check and done.returncode != 0:
         stderr = done.stderr.decode(errors="replace")
-        if token:
-            raise git_failure(command, stderr, "the repository", token)
-        lines = scrub(stderr, token).strip().splitlines()
-        raise EnigramError(f"git {command} failed: {lines[-1] if lines else done.returncode}")
+        raise git_failure(command, stderr, "the repository", token)
     return done
 
 
