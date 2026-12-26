@@ -73,12 +73,13 @@ from enigram.domain.secrets import redact
 log = logging.getLogger(__name__)
 
 AGENT_MODE = "enigram-agent"
-AGENT_VERSION = "3.13"  # bump when tool output, the prompt or the guard changes: busts the cache;
+AGENT_VERSION = "3.14"  # bump when tool output, the prompt or the guard changes: busts the cache;
 # 3.3: search_code fuses vector hits; 3.5: the loop runs on Pydantic AI; 3.6: citations that
 # point at nothing are removed, tags are never the model's, short sentences are tagged;
 # 3.7: sentence_relation has a `partly` answer and threshold 0.5; 3.8: the prompts name
 # JavaScript repos too (CODE_JAVASCRIPT); 3.9: absence claims not judged; 3.10: search_code
-# ranks exact names, then the vectors (no full-text fusion); 3.11: then CODE_RERANK_MODEL reranks
+# ranks exact names, then the vectors (no full-text fusion); 3.11: then CODE_RERANK_MODEL reranks;
+# 3.13: routes under /api are found; 3.14: read_file starts with the citation of its lines
 AGENT_MAX_REPOS = 3
 # Lines read around a cited range when verifying its sentence: a claim about behaviour often
 # needs the code around the cited lines (plans/answer-verification.md, V2; tune on the dev split).
@@ -742,6 +743,11 @@ class CodeAgentTools:
                 return "\n".join(hits[:AGENT_GREP_MAX_HITS]) + (
                     f"\n… {more} more hits; narrow the pattern or add a glob"
                 )
+        elif numbered := [m for line in text.split("\n") if (m := _CODE_LINE.fullmatch(line))]:
+            # Ready to copy: the prompt asks for a citation "from a tool result", and answers
+            # after many reads sometimes had none (7 of 94 on umami, 2026-12-26).
+            where = f"{_norm_path(args['path'])}:{numbered[0][1]}-{numbered[-1][1]}"
+            text = f"{where}@{repo['indexed_sha'][:12]}\n{text}"
         return text
 
     # -- document and note tools (the agent route) --------------------------------------------

@@ -80,7 +80,7 @@ async def test_concurrent_questions_clone_once_then_read(cfg, source, clones, ca
         *(_tools(cfg, sha).run("read_file", {"path": "src/a.ts"}) for _ in range(2))
     )
 
-    assert reads == ["1: export const a = 1;"] * 2
+    assert reads == [f"src/a.ts:1-1@{sha[:12]}\n1: export const a = 1;"] * 2
     assert clones == ["clone", None]  # the second question waited, then found the store
     assert "org-app: clone for reading took" in caplog.text
 
@@ -91,7 +91,7 @@ async def test_a_newer_indexed_commit_is_fetched(cfg, source, clones):
 
     read = await _tools(cfg, newer).run("read_file", {"path": "src/b.ts"})
 
-    assert read == "1: export const b = 2;"
+    assert read == f"src/b.ts:1-1@{newer[:12]}\n1: export const b = 2;"
     assert clones == ["clone", "fetch"]
 
 

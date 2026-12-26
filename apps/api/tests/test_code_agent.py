@@ -28,7 +28,7 @@ from enigram.application.code_query import count_tokens
 from enigram.application.code_summary import TRUNCATED
 from enigram.application.ports import ParsedGraph
 from enigram.application.repo_store import store_path
-from enigram.domain.code import CodeEdge, CodeEntrypoint, FlowSummary
+from enigram.domain.code import CodeEdge, CodeEntrypoint, FlowSummary, parse_code_citations
 from enigram.domain.errors import EnigramError, NotFound
 
 URL = "https://github.com/org/app"
@@ -147,7 +147,7 @@ async def test_an_empty_graph_result_opens_every_repo_for_reading(cfg, graph):
     assert (await tools.run("search_code", {"query": "zzzz qqqq"})).startswith("no matches")
     out = await tools.run("read_file", path)
 
-    assert out.startswith("1: @Roles('admin')")
+    assert out.split("\n")[1] == "1: @Roles('admin')"
     assert tools.diagnostics()["reads_on_graph_lines"] == 0  # no graph result pointed there
 
 
@@ -195,6 +195,26 @@ async def test_find_symbol_prints_decorators_guards_and_wiring(cfg, graph):
     assert f"provides: AppService src/app.service.ts:1-20@{SHA[:12]}" in module
     assert "provides_config: namespace 'auth'" in config
     assert (1, "src/roles.guard.ts") in tools.graph_lines  # reading the guard counts as on-graph
+
+
+async def test_read_file_starts_with_the_citation_of_its_lines(cfg, graph):
+    class Slice(FakeGit):
+        def run(self, name, args):
+            return "8: a\n9: b\n… lines 10-20 not shown" if name == "read_file" else "x"
+
+    tools = CodeAgentTools(cfg, graph, await graph.list_repos(), open_git=Slice())
+    await tools.run("search_code", {"query": "find"})
+    args = {"repo": "org-app", "path": "./src/app.controller.ts", "start": 8, "end": 9}
+
+    head, *rest = (await tools.run("read_file", args)).split("\n")
+
+    assert head == f"src/app.controller.ts:8-9@{SHA[:12]}"
+    assert parse_code_citations(head) and rest == ["8: a", "9: b", "… lines 10-20 not shown"]
+
+    missing = CodeAgentTools(cfg, graph, await graph.list_repos(), open_git=FakeGit())
+    await missing.run("search_code", {"query": "find"})
+    problem = await missing.run("read_file", {"repo": "org-app", "path": "src/nope.ts"})
+    assert problem == "not a file"  # a problem gets no citation
 
 
 async def test_entrypoint_flow(cfg, graph):
@@ -555,7 +575,7 @@ async def test_a_note_change_misses_the_cache(cfg, graph, tmp_path):
 async def test_agent_guard_abstains_and_is_cached(cfg, graph, tmp_path):
     from code_fakes import FakeDecider, noul
 
-    assert code_agent.AGENT_VERSION == "3.13"
+    assert code_agent.AGENT_VERSION == "3.14"
     cache = tmp_path / "cache"
     decider = FakeDecider({"answerable": noul(0.1)}, name="jev")
     chat = ScriptedChat(
