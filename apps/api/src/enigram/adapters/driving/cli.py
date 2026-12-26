@@ -77,6 +77,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="summarise only the first N entry points (quick trial)",
     )
 
+    fingerprint = sub.add_parser(
+        "repo-fingerprint", help="print the digest of a repository's stored code graph"
+    )
+    fingerprint.add_argument("url", help="URL of the indexed repository")
+    fingerprint.add_argument("--ref", help="branch or tag it was indexed at")
+
     notes = sub.add_parser("annotations", help="team notes on symbols, entities and documents")
     nsub = notes.add_subparsers(dest="annotations_command", required=True)
     seed = nsub.add_parser(
@@ -495,6 +501,29 @@ async def _repo(cfg: Config, args: argparse.Namespace) -> int:
     atomic_write_text(path, json.dumps(result, indent=2, default=str))
     print(f"result: {path}")
     return 1 if result["failed"] else 0
+
+
+async def _repo_fingerprint(cfg: Config, args: argparse.Namespace) -> int:
+    from enigram.application.graph_fingerprint import graph_fingerprint
+    from enigram.bootstrap import build_deps
+    from enigram.domain.errors import RepoNotIndexed
+
+    store = await (deps := build_deps(cfg)).open_store()
+    try:
+        graph = await deps.new_code_graph(store)
+        repo = await graph.get_repo(args.url, args.ref)
+        if repo is None:
+            name = args.url + (f" at {args.ref}" if args.ref else "")
+            raise RepoNotIndexed(f"{name} is not indexed in workspace {cfg.workspace}")
+        found = graph_fingerprint(await graph.stored_graph(repo["id"]))
+    finally:
+        await store.close()
+    print(f"commit:      {repo['indexed_sha']}")
+    for part in ("symbols", "edges", "entrypoints"):
+        digest = getattr(found, part)
+        print(f"{part + ':':<12} {digest.digest} ({digest.count})")
+    print(f"graph:       {found.version}:{found.digest}")
+    return 0
 
 
 def _seed_items(path: Path) -> list[dict]:
@@ -1009,6 +1038,8 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(_query(cfg, args))
         if args.command == "repo":
             return asyncio.run(_repo(cfg, args))
+        if args.command == "repo-fingerprint":
+            return asyncio.run(_repo_fingerprint(cfg, args))
         if args.command == "annotations" and args.annotations_command == "mine-git":
             return asyncio.run(_annotations_mine_git(cfg, args))
         if args.command == "annotations":

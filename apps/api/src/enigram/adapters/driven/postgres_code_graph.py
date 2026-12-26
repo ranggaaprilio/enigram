@@ -367,6 +367,31 @@ class PostgresCodeGraph:
             )
         return repo_id
 
+    async def stored_graph(self, repo_id: int) -> ParsedGraph:
+        async with (
+            self.pool.acquire() as conn,
+            conn.transaction(isolation="repeatable_read", readonly=True),
+        ):
+            symbols = await conn.fetch(
+                f"SELECT {_SYMBOL_COLUMNS} FROM code_symbols WHERE repo_id = $1", repo_id
+            )
+            edges = await conn.fetch(
+                "SELECT src, dst, kind AS e_kind, src_file, line, resolved FROM code_edges "
+                "WHERE repo_id = $1",
+                repo_id,
+            )
+            entrypoints = await conn.fetch(
+                "SELECT symbol_id, kind, route, framework, version FROM code_entrypoints "
+                "WHERE repo_id = $1",
+                repo_id,
+            )
+        return ParsedGraph(
+            [_symbol(r) for r in symbols],
+            [_edge(r) for r in edges],
+            [CodeEntrypoint(*r.values()) for r in entrypoints],
+            {},
+        )
+
     async def set_report(self, repo_id: int, report: dict[str, Any]) -> None:
         await self.pool.execute(
             "UPDATE code_repos SET report = $3::jsonb WHERE workspace = $1 AND id = $2",
