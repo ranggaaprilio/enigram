@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { QueryRecord, QuerySummary } from '../api'
+import { asRole } from '../test/access'
 import { mockFetch } from '../test/mockFetch'
 import { TraceDetail, TraceList } from './Trace'
 
@@ -57,6 +58,22 @@ describe('Trace', () => {
     renderAt('/trace')
     expect(await screen.findByText(/No queries yet/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Ask a question' })).toHaveAttribute('href', '/chat')
+  })
+
+  it.each([
+    ['viewer', /Your questions/],
+    ['maintainer', /Every question asked/],
+  ] as const)('tells a %s whose questions these are', async (role, text) => {
+    mockFetch({ 'GET /api/queries?limit=50': { body: [] } })
+    render(
+      asRole(
+        role,
+        <MemoryRouter>
+          <TraceList />
+        </MemoryRouter>,
+      ),
+    )
+    expect(await screen.findByText(text)).toBeInTheDocument()
   })
 
   it('lists queries with their outcome', async () => {

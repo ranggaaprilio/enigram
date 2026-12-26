@@ -45,9 +45,9 @@ Each role has every right of the ones before it:
 
 | Role | May |
 |---|---|
-| `viewer` | Read every page, ask (`/query`, MCP `query_knowledge_base`), see traces |
+| `viewer` | Read every page, ask (`/query`, MCP `query_knowledge_base`), see the traces of its own questions |
 | `contributor` | + propose notes, ✓ *Looks right*, flag a note for re-check, edit or delete its own notes, agent memory, MCP `propose_annotation` |
-| `maintainer` | + verify or reject notes, upload and delete documents, index and delete repositories, edit the graph, detect conflicts |
+| `maintainer` | + see everyone's traces, verify or reject notes, upload and delete documents, index and delete repositories, edit the graph, detect conflicts |
 | `admin` | + members and API keys, custom chat agents, webhook secrets, private repository tokens |
 
 An **`owner`** is `admin` in every workspace and the only one who may create workspaces.

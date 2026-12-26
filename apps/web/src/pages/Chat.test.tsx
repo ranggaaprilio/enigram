@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import type { ChatMessage, ChatSession } from '../api'
+import type { ChatMessage, ChatSession, Role } from '../api'
 import { asRole } from '../test/access'
 import { mockFetch, type Reply } from '../test/mockFetch'
 import Chat from './Chat'
@@ -96,10 +96,10 @@ function withStream(routes: Record<string, Reply>, url: string, events: [string,
   return fetch
 }
 
-function renderAt(url: string) {
+function renderAt(url: string, role: Role = 'viewer') {
   render(
     asRole(
-      'viewer',
+      role,
       <MemoryRouter initialEntries={[url]}>
         <Routes>
           <Route path="/chat/:id?" element={<Chat />} />
@@ -158,6 +158,20 @@ describe('Chat', () => {
     expect(screen.queryByLabelText('Message')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Chat actions' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
+  })
+
+  it.each([
+    ['viewer', 0],
+    ['maintainer', 1],
+  ] as const)("a %s sees %i trace links in someone else's shared session", async (role, links) => {
+    const theirs = session(2, { mine: false, owner: 'bob@example.com', shared: true })
+    mockFetch({
+      'GET /api/chat/sessions': { body: [theirs] },
+      'GET /api/chat/sessions/2': { body: { ...theirs, messages: [QUESTION, ANSWER] } },
+    })
+    renderAt('/chat/2', role)
+    expect(await screen.findByRole('button', { name: 'Copy answer' })).toBeInTheDocument()
+    expect(screen.queryAllByRole('link', { name: 'View trace' })).toHaveLength(links)
   })
 
   it('groups the chats by when they were last used and filters them by title', async () => {

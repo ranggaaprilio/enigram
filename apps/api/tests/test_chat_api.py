@@ -205,6 +205,39 @@ def test_a_private_session_looks_missing_and_a_shared_one_is_read_only(chat_env)
     assert rename.status_code == 403
 
 
+def test_a_trace_is_its_askers_and_a_maintainers(chat_env):
+    client, store, *_ = chat_env
+    ids = []
+    for who in (LAPTOP, WEB):
+        sid = _start(client, headers=who)["id"]
+        client.patch(f"/chat/sessions/{sid}", json={"shared": True}, headers=who)
+        client.post(f"/chat/sessions/{sid}/messages", json={"text": "Who?"}, headers=who)
+        detail = client.get(f"/chat/sessions/{sid}", headers=who).json()
+        ids.append(detail["messages"][-1]["query_id"])
+    mine, theirs = ids
+
+    def seen():
+        listed = [q["id"] for q in client.get("/queries", headers=LAPTOP).json()]
+        return listed, [
+            client.get(f"/queries/{i}", headers=LAPTOP).status_code for i in (mine, theirs)
+        ]
+
+    # A shared chat shows its answers, not the trace behind them.
+    for role in ("viewer", "contributor"):
+        _grant(store, "laptop-a", role)
+        assert seen() == ([mine], [200, 404])
+    # The refusal does not tell a hidden trace from one that does not exist.
+    hidden = client.get(f"/queries/{theirs}", headers=LAPTOP).json()["detail"]
+    assert hidden == f"No query {theirs}"
+    # The limit counts the caller's own, not what others asked since.
+    _grant(store, "laptop-a", "viewer")
+    newest = client.get("/queries?limit=1", headers=LAPTOP).json()
+    assert [q["id"] for q in newest] == [mine]
+
+    _grant(store, "laptop-a", "maintainer")
+    assert seen() == ([theirs, mine], [200, 200])
+
+
 def test_the_owner_or_an_admin_deletes(chat_env):
     client, store, *_ = chat_env
     _grant(store, "web", "maintainer")

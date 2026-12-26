@@ -474,6 +474,12 @@ def _key_name(request: Request) -> str | None:
     return getattr(request.state, "api_key", None)
 
 
+def _only_asker(request: Request) -> str | None:
+    """Whose traces the caller may read: None for everyone's (a maintainer), else only their own.
+    A trace holds a question and its answer, also of a private chat."""
+    return None if at_least(_role(request), "maintainer") else _key_name(request) or ""
+
+
 def _by(request: Request, given: str | None) -> str | None:
     """The display name on a note or review: a signed-in user's own (it cannot be typed in for
     someone else), else what the caller sent."""
@@ -1717,14 +1723,15 @@ def create_app(
 
     @app.get("/queries")
     async def list_queries(
-        ws: Viewer, limit: Annotated[int, Query(ge=1, le=200)] = 50
+        request: Request, ws: Viewer, limit: Annotated[int, Query(ge=1, le=200)] = 50
     ) -> list[dict[str, Any]]:
-        return await ws.store.list_queries(limit)
+        return await ws.store.list_queries(limit, api_key=_only_asker(request))
 
     @app.get("/queries/{query_id}")
-    async def get_query(ws: Viewer, query_id: int) -> dict[str, Any]:
+    async def get_query(request: Request, ws: Viewer, query_id: int) -> dict[str, Any]:
         row = await ws.store.get_query(query_id)
-        if row is None:
+        asker = _only_asker(request)
+        if row is None or (asker is not None and row["api_key"] != asker):
             raise HTTPException(404, f"No query {query_id}")
         result = row.get("result") or {}
         view = verification_view(

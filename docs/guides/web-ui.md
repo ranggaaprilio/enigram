@@ -87,9 +87,11 @@ indexed yet, the index history, graph quality, summaries, what the last run did 
 
 ### Trace
 
-`/trace` lists recent queries; `/trace/<id>` is a shareable link to one: the router's decision
-and the sources behind the answer, and where the time went (the whole answer and each stage that
-called a model; answers from before this was recorded show none). An agent answer lists its *Agent steps*: each tool it called
+`/trace` lists recent queries: your own, or everyone's for maintainers. `/trace/<id>` is a link to
+one, which opens for the person who asked and for maintainers: the router's decision and the
+sources behind the answer, and where the time went (the whole answer and each stage that called a
+model; answers from before this was recorded show none). An agent answer lists its *Agent steps*:
+each tool it called
 in order (`search_code`, `read_file`, `search_documents`, ...), with its arguments and how much
 came back. A documents-only answer shows the chunks, entities and relations it was given; an
 agent answer leaves those empty and hides them, since what it read is in its steps. Entity names
