@@ -67,6 +67,13 @@ from enigram.application.code_browse import (
     tree_view,
     unreview_symbol,
 )
+from enigram.application.code_lookup import (
+    QUERY_DEPTH,
+    QUERY_VIA,
+    GraphMatches,
+    GraphQuery,
+    query_graph,
+)
 from enigram.application.dashboard import (
     dashboard,
     repo_detail,
@@ -1042,6 +1049,40 @@ def create_app(
         found = await ws.code_graph.find_symbols(repo_id, [q.strip()])
         keys = ("id", "qualified_name", "kind", "file", "line_start", "line_end")
         return [{k: getattr(s, k) for k in keys} for s in found[:SYMBOL_LOOKUP_MAX]]
+
+    @app.get("/repos/{repo_id}/query")
+    async def query_repo_graph(
+        ws: Viewer,
+        repo_id: int,
+        kind: str | None = None,
+        name: str | None = None,
+        file: str | None = None,
+        entrypoint: str | None = None,
+        route: str | None = None,
+        reaches: str | None = None,
+        reached_from: str | None = None,
+        via: Annotated[list[str] | None, Query()] = None,
+        depth: int = QUERY_DEPTH,
+        note: str | None = None,
+    ) -> GraphMatches:
+        """The symbols that pass every filter given (the MCP tool query_graph)."""
+        repo = await _repo_or_404(ws, repo_id)
+        query = GraphQuery(
+            kind=kind,
+            name=name,
+            file=file,
+            entrypoint=entrypoint,
+            route=route,
+            reaches=reaches,
+            reached_from=reached_from,
+            via=tuple(via or QUERY_VIA),
+            depth=depth,
+            note=note,
+        )
+        try:
+            return await query_graph(ws.code_graph, ws.notes, [repo], query)
+        except EnigramError as e:
+            raise _raise_http(e) from e
 
     @app.get("/repos/{repo_id}/features")
     async def repo_features(ws: Viewer, repo_id: int, q: str | None = None) -> dict[str, Any]:

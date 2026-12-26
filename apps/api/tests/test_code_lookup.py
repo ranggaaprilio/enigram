@@ -1,4 +1,5 @@
-"""The MCP tools that read the code graph directly: find_symbol, get_flow, get_callers."""
+"""The MCP tools that read the code graph directly: find_symbol, get_flow, get_callers and
+query_graph (its filters: test_query_graph_pg.py)."""
 
 import dataclasses
 import json
@@ -87,12 +88,30 @@ def test_callers_match_the_http_api_and_cost_nothing(notes_env):  # noqa: F811
     assert store.tokens == [] and store.queries == []  # no model call, nothing logged
 
 
+def test_query_graph_is_the_same_over_mcp_and_http_and_costs_nothing(notes_env):  # noqa: F811
+    client, store, *_ = notes_env
+    query = {"entrypoint": "http_route", "reaches": "AppService.helper", "note": "not_verified"}
+
+    tool = _call(client, "query_graph", query)["structuredContent"]
+    http = client.get("/repos/1/query", params=query, headers=_bearer(WEB_KEY)).json()
+    calls = {"reached_from": CONTROLLER, "via": ["calls"], "depth": 1}
+    one_call = client.get("/repos/1/query", params=calls, headers=_bearer(WEB_KEY)).json()
+
+    assert tool == http
+    [match] = http["matches"]
+    assert (match["symbol"], match["routes"]) == (CONTROLLER, ["GET /users/:id"])
+    assert match["location"] == f"src/app.controller.ts:8-11{AT}"
+    assert [m["symbol"] for m in one_call["matches"]] == [SERVICE]
+    assert store.tokens == [] and store.queries == []
+
+
 async def test_refusals_carry_their_code(cfg):
     lifespan, state = _agent_world()
     for tool, args in (
         ("find_symbol", {"name": "Nope"}),
         ("get_flow", {"route": "GET /nope"}),
         ("get_callers", {"symbol": "Nope"}),
+        ("query_graph", {"reaches": "Nope"}),
     ):
         _refused(await _ask(cfg, lifespan, tool, args), "not_found")
     ambiguous = await _ask(cfg, lifespan, "get_callers", {"symbol": "find"})
@@ -116,6 +135,7 @@ async def test_refusals_carry_their_code(cfg):
         ("find_symbol", {"name": "run"}, "matches"),
         ("get_flow", {"route": "GET /big"}, "flows"),
         ("get_callers", {"symbol": "Hub.go"}, "callers"),
+        ("query_graph", {"name": "User*.run"}, "matches"),
     ],
 )
 async def test_a_large_result_is_cut_and_says_so(cfg, tool, args, rows):
@@ -148,6 +168,7 @@ def test_the_role_is_the_one_of_get_annotations(keyed_ws):  # noqa: F811
         ("find_symbol", {"name": "x"}),
         ("get_flow", {"route": "x"}),
         ("get_callers", {"symbol": "x"}),
+        ("query_graph", {"reaches": "x"}),
     ):
         outside = _call(client, tool, {**args, "workspace": "nope"})
         assert "workspace_not_found" in outside["content"][1]["text"], tool

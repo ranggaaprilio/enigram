@@ -166,12 +166,52 @@ _SYMBOL_COLUMNS = (
 )
 # The joined symbol's columns as s_<column>, for _symbol(row, "s_").
 _JOINED_SYMBOL_COLUMNS = ", ".join(f"s.{c} AS s_{c}" for c in _SYMBOL_COLUMNS.split(", "))
+# neighbours(): $1 repo, $2 symbol ids, $3 edge kinds. An abstract member (domain is_abstract) and
+# its implementations, "<file>#<class>.<member>", stand for each other in a `calls` edge.
+_ABSTRACT = "{0}.kind = 'method' AND right(rtrim({0}.body, E' \\n\\r\\t'), 1) = ';'"
+_MEMBER = "substring({0}.qualified_name from '[^.]*$')"
+_EDGES_OUT_OF = f"""
+WITH direct AS (
+    SELECT DISTINCT s.id, s.file, s.parent, s.qualified_name, s.kind, s.body, e.kind AS e_kind
+    FROM code_edges e JOIN code_symbols s ON s.repo_id = e.repo_id AND s.id = e.dst
+    WHERE e.repo_id = $1 AND e.src = ANY($2::text[]) AND e.kind = ANY($3::text[])
+)
+SELECT id FROM direct
+UNION
+SELECT i.id FROM direct d
+JOIN code_edges x ON x.repo_id = $1 AND x.dst = d.file || '#' || d.parent
+    AND x.kind IN ('implements', 'extends')
+JOIN code_symbols i ON i.repo_id = $1 AND i.id = x.src || '.' || {_MEMBER.format("d")}
+WHERE d.e_kind = 'calls' AND d.parent <> '' AND {_ABSTRACT.format("d")}
+"""
+_EDGES_INTO = f"""
+WITH abstract AS (
+    SELECT b.id FROM code_symbols m
+    JOIN code_edges x ON x.repo_id = $1 AND x.src = m.file || '#' || m.parent
+        AND x.kind IN ('implements', 'extends')
+    JOIN code_symbols b ON b.repo_id = $1 AND b.id = x.dst || '.' || {_MEMBER.format("m")}
+    WHERE m.repo_id = $1 AND m.id = ANY($2::text[]) AND m.parent <> ''
+        AND 'calls' = ANY($3::text[]) AND {_ABSTRACT.format("b")}
+)
+SELECT DISTINCT s.id FROM (
+    SELECT src FROM code_edges
+    WHERE repo_id = $1 AND dst = ANY($2::text[]) AND kind = ANY($3::text[])
+    UNION
+    SELECT e.src FROM code_edges e JOIN abstract a ON e.dst = a.id
+    WHERE e.repo_id = $1 AND e.kind = 'calls'
+) found JOIN code_symbols s ON s.repo_id = $1 AND s.id = found.src
+"""
 _EDGE_COLUMNS = "e.src, e.dst, e.kind AS e_kind, e.src_file, e.line, e.resolved"
 
 
 def _vector(values: Sequence[float]) -> str:
     """pgvector's text form, cast with ::vector, so no Python codec is needed."""
     return "[" + ",".join(f"{float(v):.7g}" for v in values) + "]"
+
+
+def _contains(pattern: str | None) -> str | None:
+    """An ILIKE pattern for text that contains `pattern`, where only `*` is a wildcard."""
+    return f"%{_escape_like(pattern).replace('*', '%')}%" if pattern else None
 
 
 def _loads(value: str | None) -> Any:
@@ -490,6 +530,53 @@ class PostgresCodeGraph:
             list(kinds),
         )
         return [(_edge(r), _symbol(r, "s_") if r["s_id"] else None) for r in rows]
+
+    async def neighbours(
+        self, repo_id: int, symbol_ids: list[str], kinds: tuple[str, ...], *, into: bool
+    ) -> set[str]:
+        rows = await self.pool.fetch(
+            _EDGES_INTO if into else _EDGES_OUT_OF, repo_id, symbol_ids, list(kinds)
+        )
+        return {r["id"] for r in rows}
+
+    async def query_symbols(
+        self,
+        repo_id: int,
+        *,
+        kind: str | None = None,
+        name: str | None = None,
+        file: str | None = None,
+        entrypoint: str | None = None,
+        route: str | None = None,
+        among: set[str] | None = None,
+        without: set[str] | None = None,
+        limit: int,
+    ) -> tuple[list[tuple[CodeSymbol, list[str]]], int]:
+        rows = await self.pool.fetch(
+            f"SELECT {_JOINED_SYMBOL_COLUMNS}, count(*) OVER () AS total, "
+            "ARRAY(SELECT DISTINCT e.route FROM code_entrypoints e "
+            "WHERE e.repo_id = s.repo_id AND e.symbol_id = s.id ORDER BY 1) AS routes "
+            "FROM code_symbols s WHERE s.repo_id = $1 "
+            "AND ($2::text IS NULL OR s.kind = $2) "
+            "AND ($3::text IS NULL OR s.qualified_name ILIKE $3) "
+            "AND ($4::text IS NULL OR s.file ILIKE $4) "
+            "AND (($5::text IS NULL AND $6::text IS NULL) OR EXISTS ("
+            "SELECT 1 FROM code_entrypoints e WHERE e.repo_id = s.repo_id AND e.symbol_id = s.id "
+            "AND ($5 IS NULL OR $5 = 'any' OR e.kind = $5) AND ($6 IS NULL OR e.route ILIKE $6))) "
+            "AND ($7::text[] IS NULL OR s.id = ANY($7)) "
+            "AND ($8::text[] IS NULL OR s.id <> ALL($8)) "
+            "ORDER BY s.file, s.line_start, s.id LIMIT $9",
+            repo_id,
+            kind,
+            _contains(name),
+            _contains(file),
+            entrypoint,
+            _contains(route),
+            None if among is None else list(among),
+            None if without is None else list(without),
+            limit,
+        )
+        return [(_symbol(r, "s_"), r["routes"]) for r in rows], rows[0]["total"] if rows else 0
 
     async def _implementations(self, repo_id: int, member: CodeSymbol) -> list[CodeSymbol]:
         """The same member on classes that implement or extend the member's interface/class."""

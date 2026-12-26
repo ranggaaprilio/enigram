@@ -63,6 +63,7 @@ A tool that refuses says why, then gives a stable code as JSON: see
 | `find_symbol` | Where a symbol is defined, with its signature and summary | `viewer` |
 | `get_flow` | What an entry point (`GET /users/:id`) does and calls | `viewer` |
 | `get_callers` | What calls a symbol directly | `viewer` |
+| `query_graph` | The symbols that pass a set of filters | `viewer` |
 | `get_annotations` | The notes on one symbol | `viewer` |
 | `get_conflicts` | Notes and documents that contradict the code | `viewer` |
 | `check_change` | The verified notes a diff would break | `viewer` |
@@ -103,6 +104,35 @@ model and spend no tokens, so use them when you know the name or the route, and
   repositories are not in it, so an empty list is not proof that nothing uses the symbol.
 
 The HTTP API has the same data per repository under `GET /repos/{id}/symbols`.
+
+### Filtering many symbols
+
+`query_graph` lists the symbols that pass every filter you give. It reads the same stored graph, so
+it calls no model either. "Every route that touches the table `team_user` and has no verified note"
+is one call:
+
+```json
+{ "entrypoint": "http_route", "reaches": "team_user", "note": "not_verified" }
+```
+
+| Filter | Keeps symbols |
+|---|---|
+| `kind` | of this kind, such as `function`, `class` or `table` |
+| `name`, `file` | whose qualified name or path contains this text; `*` stands for any text |
+| `entrypoint` | that an entry point starts in: `any`, or a kind such as `http_route`, `page` or `cron` |
+| `route` | whose route contains this text, such as `GET /api/teams` |
+| `reaches` | that lead to this symbol |
+| `reached_from` | that this symbol leads to |
+| `note` | with a `verified` or `needs_verification` note, without a verified one (`not_verified`), or without any (`none`) |
+
+- `reaches` and `reached_from` follow `calls`, `reads_table` and `writes_table`, at most 3 links
+  far. `via` picks other links, and `depth` goes up to 6.
+- A name that several symbols share is refused with their ids; pass one of those.
+- At most 100 symbols come back. `total` counts every match, so narrow the filters when `truncated`
+  is true.
+- A link the index could not resolve is not followed.
+
+Over HTTP it is `GET /repos/{id}/query`, for one repository.
 
 ### Workspaces
 

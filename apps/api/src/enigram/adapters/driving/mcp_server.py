@@ -24,12 +24,20 @@ from enigram.application.change_check import check_change as check_diff
 from enigram.application.changes_feed import changes_since
 from enigram.application.code_agent import answer_with_agent, repo_name
 from enigram.application.code_lookup import (
+    QUERY_DEPTH,
+    QUERY_DEPTH_MAX,
+    QUERY_VIA,
     Callers,
     Flows,
+    GraphMatches,
+    GraphQuery,
     SymbolMatches,
     find_callers,
     find_flows,
     find_symbols,
+)
+from enigram.application.code_lookup import (
+    query_graph as query_code_graph,
 )
 from enigram.application.doc_conflicts import conflicts_view
 from enigram.application.documents import documents_overview
@@ -62,6 +70,7 @@ from enigram.domain.annotation import (
 )
 from enigram.domain.answer import QUERY_MODE, ContextChunk, Source
 from enigram.domain.budget import BudgetExceeded, metered
+from enigram.domain.code import ENTRYPOINT_KINDS, LINK_KINDS, SYMBOL_KINDS
 from enigram.domain.errors import (
     EnigramError,
     NotConfigured,
@@ -788,6 +797,93 @@ def create_server(
         app = await _open(ctx, workspace, "viewer")
         try:
             return await find_callers(app.code_graph, await _repos_at(app, repo, ref), symbol)
+        except EnigramError as e:
+            raise _refusal(e) from e
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def query_graph(
+        ctx: Context[AppContext],
+        kind: Annotated[
+            str | None, Field(description=f"The symbol's kind: {', '.join(SYMBOL_KINDS)}.")
+        ] = None,
+        name: Annotated[
+            str | None,
+            Field(description="Part of the qualified name; * stands for any text."),
+        ] = None,
+        file: Annotated[
+            str | None, Field(description="Part of the file path; * stands for any text.")
+        ] = None,
+        entrypoint: Annotated[
+            str | None,
+            Field(
+                description="Only symbols an entry point starts in: any, or one of "
+                f"{', '.join(ENTRYPOINT_KINDS)}."
+            ),
+        ] = None,
+        route: Annotated[
+            str | None,
+            Field(description="Part of the entry point's route (GET /users); * for any text."),
+        ] = None,
+        reaches: Annotated[
+            str | None,
+            Field(
+                description="Only symbols that lead to this one (a qualified name or symbol id), "
+                "such as a function or a table."
+            ),
+        ] = None,
+        reached_from: Annotated[
+            str | None, Field(description="Only symbols this one leads to.")
+        ] = None,
+        via: Annotated[
+            list[str] | None,
+            Field(
+                description="The links reaches and reached_from follow, of: "
+                f"{', '.join(LINK_KINDS)}. Default: {', '.join(QUERY_VIA)}."
+            ),
+        ] = None,
+        depth: Annotated[
+            int, Field(description=f"How many links they follow, 1 to {QUERY_DEPTH_MAX}.")
+        ] = QUERY_DEPTH,
+        note: Annotated[
+            str | None,
+            Field(
+                description="Only symbols with a team note that is verified or "
+                "needs_verification; not_verified: without a verified note; none: without any."
+            ),
+        ] = None,
+        repo: Annotated[
+            str | None, Field(description="Only this repository URL (default: all).")
+        ] = None,
+        ref: Annotated[
+            str | None, Field(description="Only this indexed ref, when a URL has several.")
+        ] = None,
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> GraphMatches:
+        """The code symbols that pass every filter given, each with its routes and
+        `file:start-end@sha`. For questions over many symbols at once: every route that touches a
+        table and has no verified note is entrypoint=http_route, reaches=<table>,
+        note=not_verified. The graph holds the links it could resolve, so a missing symbol is
+        not proof that there is no link."""
+        app = await _open(ctx, workspace, "viewer")
+        query = GraphQuery(
+            kind=kind,
+            name=name,
+            file=file,
+            entrypoint=entrypoint,
+            route=route,
+            reaches=reaches,
+            reached_from=reached_from,
+            via=tuple(via or QUERY_VIA),
+            depth=depth,
+            note=note,
+        )
+        notes = notes_of(app)
+        try:
+            repos = await _repos_at(app, repo, ref)
+            return await query_code_graph(app.code_graph, notes, repos, query)
         except EnigramError as e:
             raise _refusal(e) from e
 

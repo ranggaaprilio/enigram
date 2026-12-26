@@ -54,6 +54,20 @@ ENTRYPOINT_KINDS = (
     "action",  # Next.js "use server" action
     "root",  # generic fallback: an uncalled exported function
 )
+# The edge kinds that can join two symbols; the others end in a file, a key or an outside name.
+LINK_KINDS = (
+    "calls",
+    "injects",
+    "extends",
+    "implements",
+    "references",
+    "reads_table",
+    "writes_table",
+    "guarded_by",
+    "intercepted_by",
+    "module_imports",
+    "provides",
+)
 SUMMARY_KINDS = ("symbol", "flow")
 # CodeGraphRepository.callees(): a call through an interface or abstract member, resolved to one
 # of its implementations. Derived from `implements`/`extends` edges, never stored.

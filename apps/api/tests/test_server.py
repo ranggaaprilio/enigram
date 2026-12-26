@@ -137,6 +137,7 @@ async def test_lists_tools_without_ctx_in_schema(cfg, fake_rag):
         "find_symbol",
         "get_flow",
         "get_callers",
+        "query_graph",
         "get_annotations",
         "propose_annotation",
         "get_conflicts",
