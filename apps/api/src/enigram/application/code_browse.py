@@ -7,9 +7,16 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from enigram.application.code_query import ROUTE
 from enigram.domain.access import at_least
 from enigram.domain.annotation import SymbolReview, summary_hash
-from enigram.domain.code import CodeSymbol, FlowSummary, code_citation, shown_summary
+from enigram.domain.code import (
+    CodeEntrypoint,
+    CodeSymbol,
+    FlowSummary,
+    code_citation,
+    shown_summary,
+)
 from enigram.domain.errors import EnigramError, Forbidden, NotFound
 
 if TYPE_CHECKING:
@@ -49,6 +56,15 @@ def _current(review: SymbolReview | None, summaries: dict[str, FlowSummary]) -> 
 
 def review_json(review: SymbolReview, current: bool) -> dict[str, Any]:
     return {"by": review.by, "actor": review.actor, "at": review.at, "current": current}
+
+
+async def matching_entrypoints(
+    graph: "CodeGraphRepository", repo: dict[str, Any], route: str
+) -> list[tuple[CodeEntrypoint, CodeSymbol]]:
+    """The entry points of one "VERB /path", or with exactly this name (a job, a command)."""
+    if m := ROUTE.search(route):
+        return await graph.routes(repo["id"], f"{m[1]} {m[2]}")
+    return [(e, s) for e, s in await graph.entrypoints(repo["id"]) if e.route == route.strip()]
 
 
 async def features_view(
