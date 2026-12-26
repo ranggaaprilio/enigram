@@ -23,7 +23,7 @@ milestone yang berlaku** (ukuran dan urutan di sana sudah dikoreksi setelah sesi
 | M0 | `improve-0-baseline.md` | Tes flaky, baseline dua run, smoke test | baru | **Selesai** 2026-12-26 |
 | M1 | `improve-1-chat-speed-trust.md` | Waktu per tahap, Stop, sitasi yang bisa diklik | P0-P4 | **Selesai** 2026-12-26 |
 | M2 | `improve-2-onboarding-feedback.md` | Umpan balik, first-run, status index, job diulang | P5-P8 | **Milestone 2 (2.1-2.5) dikerjakan**; sisanya daftar |
-| M3 | `improve-3-agent-surfaces.md` | Kode error, tool MCP, query graph, index commit lama, sidik jari graph, ekspor, audit, wiki, PR | P9-P12 | **3.8, 3.1, 3.11, 3.9, 3.10, 3.3, 3.2 dikerjakan**; sisanya daftar |
+| M3 | `improve-3-agent-surfaces.md` | Kode error, tool MCP, query graph, index commit lama, sidik jari graph, ekspor, audit, wiki, PR | P9-P12 | **3.8, 3.1, 3.11, 3.9, 3.10, 3.3, 3.2, 3.7 dikerjakan**; sisanya daftar |
 | M4 | `improve-4-experiments.md` | Jalur cepat, cache, konkurensi index | P13-P15 | Daftar; hanya kalau angka mendukung |
 | M5 | `improve-5-recipes-php.md` | Angka sidecar, prototipe PHP, PHP penuh, mesin resep | P16-P20 | Daftar; PHP dan resep tidak lagi saling menunggu |
 

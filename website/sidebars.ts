@@ -24,6 +24,7 @@ const sidebars: SidebarsConfig = {
         'guides/notes',
         'guides/correcting-knowledge',
         'guides/mcp',
+        'guides/pull-requests',
         'guides/cli',
       ],
     },

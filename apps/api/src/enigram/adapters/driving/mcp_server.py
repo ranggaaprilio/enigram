@@ -20,8 +20,7 @@ from enigram.application.annotations import Proposal, resolve_symbol
 from enigram.application.annotations import propose_annotation as propose_note
 from enigram.application.audit import record
 from enigram.application.budget import query_allowance
-from enigram.application.change_check import ChangeCheck
-from enigram.application.change_check import check_change as check_diff
+from enigram.application.change_check import ChangeCheck, check_repo_change
 from enigram.application.changes_feed import changes_since
 from enigram.application.code_agent import answer_with_agent, repo_name
 from enigram.application.code_lookup import (
@@ -1159,31 +1158,22 @@ def create_server(
         SQL reads or writes it: check those still match the new schema."""
         app = await _open(ctx, workspace, "viewer")
         notes = notes_of(app)
-        indexed = await _repos(app, repo)
-        repos = [r for r in indexed if ref is None or (r["ref"] or None) == (ref or None)]
-        if len(repos) != 1:
-            urls = ", ".join(
-                sorted({r["url"] + (f"@{r['ref']}" if r["ref"] else "") for r in indexed})
+        if app.code_graph is None:
+            raise _refusal(NotConfigured("This needs Postgres and an indexed repository"))
+        try:
+            return await check_repo_change(
+                app.cfg,
+                app.store,
+                app.decider,
+                app.code_graph,
+                notes,
+                diff,
+                repo=repo,
+                ref=ref,
+                key=_api_key(ctx),
             )
-            raise _refusal(EnigramError(f"pass repo (and ref): one of {urls or 'none indexed'}"))
-        if app.decider is None:
-            off = "check_change needs the decision layer (see DECISION_PROVIDER)"
-            raise _refusal(NotConfigured(off))
-        key = _api_key(ctx)
-        cap = None
-        if app.store:  # over HTTP: the daily and per-key caps, as for a query
-            try:
-                cap = await query_allowance(app.store, app.cfg, key)
-            except BudgetExceeded as e:
-                raise _refusal(e, "429: ") from e
-        with metered(cap, "this check") as meter:
-            try:
-                return await check_diff(app.decider, app.code_graph, notes, repos[0]["id"], diff)
-            except EnigramError as e:
-                raise _refusal(e, "429: " if isinstance(e, BudgetExceeded) else "") from e
-            finally:
-                if app.store and meter.total:
-                    await app.store.add_tokens("query", key, meter.total)
+        except EnigramError as e:
+            raise _refusal(e, "429: " if isinstance(e, BudgetExceeded) else "") from e
 
     async def _terms(app: AppContext) -> TermRepository:
         if app.terms is not None:

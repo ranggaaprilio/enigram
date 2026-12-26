@@ -1,15 +1,24 @@
-"""check_change (MCP): which verified team notes a diff would break. The diff is mapped onto the
-indexed symbols by file and line, each touched symbol's body is rebuilt as the diff leaves it, and
-the decision layer reads every verified note on it against that body (`check_conflict`). Nothing
-is stored. Lines that differ from the indexed commit are reported as skipped, never guessed."""
+"""check_change (MCP, and POST /check-change for CI): which verified team notes a diff would
+break. The diff is mapped onto the indexed symbols by file and line, each touched symbol's body is
+rebuilt as the diff leaves it, and the decision layer reads every verified note on it against that
+body (`check_conflict`). Nothing is stored. Lines that differ from the indexed commit are reported
+as skipped, never guessed."""
 
 import re
 from dataclasses import dataclass, field, replace
 
+from enigram.application.budget import DAILY_SOURCE_QUERY, query_allowance
 from enigram.application.conflicts import check_conflict
-from enigram.application.ports import AnnotationRepository, CodeGraphRepository, DecisionProvider
+from enigram.application.ports import (
+    AnnotationRepository,
+    CodeGraphRepository,
+    DecisionProvider,
+    JobRepository,
+)
+from enigram.config import Config
+from enigram.domain.budget import metered
 from enigram.domain.code import CodeSymbol
-from enigram.domain.errors import EnigramError
+from enigram.domain.errors import EnigramError, NotConfigured, RepoNotIndexed
 from enigram.domain.pii import PII_PREFIX
 from enigram.domain.secrets import redact
 
@@ -250,3 +259,40 @@ async def check_change(
             elif conflict is None:
                 result.uncertain.append(NoteHit(note.id, c.symbol.id, note.text, p, None))
     return result
+
+
+async def check_repo_change(
+    cfg: Config,
+    store: JobRepository | None,
+    decider: DecisionProvider | None,
+    graph: CodeGraphRepository,
+    notes: AnnotationRepository,
+    diff: str,
+    *,
+    repo: str | None = None,
+    ref: str | None = None,
+    key: str | None = None,
+) -> ChangeCheck:
+    """`check_change` for a caller: finds the repository by URL (and ref, when it is indexed at
+    several), keeps to the token caps of a query and books what the check used. No `store` (MCP
+    over stdio): no caps."""
+    indexed = await graph.list_repos()
+    if repo is not None:
+        named = [r for r in indexed if r["url"] == repo]
+        if not named:
+            urls = ", ".join(sorted({r["url"] for r in indexed})) or "none"
+            raise RepoNotIndexed(f"{repo} is not indexed; indexed: {urls}")
+        indexed = named
+    found = [r for r in indexed if ref is None or (r["ref"] or None) == (ref or None)]
+    if len(found) != 1:
+        urls = ", ".join(sorted({r["url"] + (f"@{r['ref']}" if r["ref"] else "") for r in indexed}))
+        raise EnigramError(f"pass repo (and ref): one of {urls or 'none indexed'}")
+    if decider is None:
+        raise NotConfigured("check_change needs the decision layer (see DECISION_PROVIDER)")
+    cap = await query_allowance(store, cfg, key) if store else None
+    with metered(cap, "this check") as meter:
+        try:
+            return await check_change(decider, graph, notes, found[0]["id"], diff)
+        finally:
+            if store and meter.total:
+                await store.add_tokens(DAILY_SOURCE_QUERY, key, meter.total)

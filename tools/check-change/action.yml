@@ -1,0 +1,41 @@
+name: Enigram change check
+description: Warn when a pull request breaks a note your team verified in Enigram.
+inputs:
+  url:
+    description: Address of the Enigram API, reachable from the runner.
+    required: true
+  api-key:
+    description: An Enigram key with the viewer role. Without one (a pull request from a fork) nothing is checked.
+    required: false
+    default: ""
+  workspace:
+    description: The workspace; the key's default when empty.
+    required: false
+    default: ""
+  repo:
+    description: The repository's URL as it is indexed in Enigram.
+    required: false
+    default: ${{ github.server_url }}/${{ github.repository }}
+  ref:
+    description: The indexed branch or tag; needed when the repository is indexed at several.
+    required: false
+    default: ""
+  fail-on-violation:
+    description: '"true" fails the job on a violation, or when the check could not run. By default it only warns.'
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    # Every input goes through the environment, never into the command.
+    - shell: bash
+      run: python3 -I "$GITHUB_ACTION_PATH/check.py"
+      env:
+        ENIGRAM_URL: ${{ inputs.url }}
+        ENIGRAM_KEY: ${{ inputs.api-key }}
+        ENIGRAM_WORKSPACE: ${{ inputs.workspace }}
+        ENIGRAM_REPO: ${{ inputs.repo }}
+        ENIGRAM_REF: ${{ inputs.ref }}
+        FAIL_ON_VIOLATION: ${{ inputs.fail-on-violation }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}

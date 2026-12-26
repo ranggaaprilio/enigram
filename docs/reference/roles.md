@@ -108,7 +108,7 @@ A new member gets `viewer`. Setting up keys and sign-in: [Access control](../sel
 
 | Route | Minimum |
 |---|---|
-| `POST /query` | `viewer` |
+| `POST /query`, `POST /check-change` | `viewer` |
 | `GET /queries`, `GET /queries/{id}` | `viewer` (its own questions) / `maintainer` (every key's) |
 | `GET /conflicts` | `viewer` |
 | `POST /conflicts/detect` | `maintainer` |

@@ -158,6 +158,7 @@ Read it at **https://ranggaaprilio.github.io/enigram/**, or as Markdown in [`doc
 | Team notes: types, verification, staleness, conflicts | [Team notes](docs/guides/notes.md) |
 | Correcting the graph, replacing a document | [Correcting answers](docs/guides/correcting-knowledge.md) |
 | Use from Claude Code (MCP), agent memory, proposals | [Claude Code (MCP)](docs/guides/mcp.md) |
+| Check pull requests against the team's notes | [Pull requests](docs/guides/pull-requests.md) |
 | Command line: index documents, quality report, ask | [Command line](docs/guides/cli.md) |
 | Run as a service: workspaces, token caps | [Deployment](docs/self-hosting/deployment.md) |
 | API keys, roles, sign-in | [Access control](docs/self-hosting/access-control.md) |
