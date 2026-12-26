@@ -91,6 +91,21 @@ pertanyaan sungguhan. Gerbang M1 lolos: status abstain sama dengan baseline, sit
 keepalive (backend dan web dalam satu PR, #124); 1.10, 1.2 dan 1.4 dihapus. Kontraknya cukup
 ditulis di `docs/reference/http-api.md`.
 
+## Pemeriksaan penutup (2026-12-26)
+
+Dijalankan pada `00df6e9`, sesudah 1.3, 1.6, 1.7, 1.8 dan 1.9 merge: 11 pertanyaan `dev`,
+`VERIFY_ANSWERS=off`, cache kosong, 278 ribu token.
+
+- **Gerbang lolos:** status abstain sama dengan kedua run baseline, sitasi valid 22/22, p50 6,3
+  detik (baseline 6,7 dan 5,3).
+- **Perlu diingat:** b24 dan b63 menjawab tanpa sitasi sama sekali. b24 juga begitu di run 1.1,
+  dan b63 baru kali ini. Prompt agent tidak berubah, jadi ini diduga variasi model; gerbangnya
+  memang tidak menangkap sitasi yang hilang.
+- Repo nestjs tidak bisa di-clone (lihat catatan di `improve-0-baseline.md`), termasuk saat
+  pengukuran 1.1. Waktu di tabel itu berarti untuk agent tanpa pembacaan file.
+- Karena itu `read_file` dan `grep`, yang berubah di #125, diperiksa dengan memutar ulang 293
+  panggilan tool dari baseline umami di kode lama dan baru: keluarannya identik.
+
 Kedua ambang itu usulan; owner menetapkannya setelah melihat angkanya. 1.8 tidak terpengaruh
 gerbang ini.
 

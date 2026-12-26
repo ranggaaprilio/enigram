@@ -20,8 +20,8 @@ milestone yang berlaku** (ukuran dan urutan di sana sudah dikoreksi setelah sesi
 
 | Milestone | File | Isi | Langkah asal | Status |
 |---|---|---|---|---|
-| M0 | `improve-0-baseline.md` | Tes flaky, baseline dua run, smoke test | baru | **Disetujui**, dikerjakan pertama |
-| M1 | `improve-1-chat-speed-trust.md` | Waktu per tahap, Stop, sitasi yang bisa diklik | P0-P4 | **Disetujui**, setelah M0 |
+| M0 | `improve-0-baseline.md` | Tes flaky, baseline dua run, smoke test | baru | **Selesai** 2026-12-26 |
+| M1 | `improve-1-chat-speed-trust.md` | Waktu per tahap, Stop, sitasi yang bisa diklik | P0-P4 | **Selesai** 2026-12-26 |
 | M2 | `improve-2-onboarding-feedback.md` | Umpan balik, first-run, status index, job diulang | P5-P8 | Daftar, belum dijadwalkan |
 | M3 | `improve-3-agent-surfaces.md` | Kode error, tool MCP, query graph, index commit lama, sidik jari graph, ekspor, audit, wiki, PR | P9-P12 | **3.8, 3.1, 3.11, 3.9, 3.10 dikerjakan**; sisanya daftar |
 | M4 | `improve-4-experiments.md` | Jalur cepat, cache, konkurensi index | P13-P15 | Daftar; hanya kalau angka mendukung |
