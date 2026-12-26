@@ -29,7 +29,15 @@ CREATE TABLE IF NOT EXISTS terms (
 CREATE UNIQUE INDEX IF NOT EXISTS terms_name ON terms (workspace, lower(name));
 """
 
-COLUMNS = ("name", "description", "status", "generation_status", "verified_by", "verified_at")
+COLUMNS = (
+    "name",
+    "description",
+    "status",
+    "generation_status",
+    "verified_by",
+    "verified_at",
+    "created_at",  # an imported term keeps its own
+)
 
 
 def _term(row: asyncpg.Record) -> Term:

@@ -247,3 +247,23 @@ async def test_the_log_in_postgres():
             "DELETE FROM audit_events WHERE workspace = ANY($1) OR target = $2", [ws, other], ws
         )
         await pool.close()
+
+
+def test_export_and_import_are_for_admins_and_recorded(admin_env):
+    client, store = admin_env
+    client.post("/terms", json={"name": "Board", "description": "A page."})
+    file = client.get("/knowledge/export").json()
+    assert (file["version"], [t["name"] for t in file["terms"]]) == (1, ["Board"])
+    file["terms"][0]["name"] = "Pixel"
+
+    done = client.post("/knowledge/import", json=file)
+
+    assert done.status_code == 200 and done.json()["terms"]["added"] == 1
+    assert client.post("/knowledge/import", json={"version": 2}).status_code == 422
+    assert [(e.action, e.target, e.details) for e in store.audit.events] == [
+        ("knowledge.export", "default", {"notes": 0, "terms": 1, "memories": 0}),
+        ("knowledge.import", "default", {"notes": 0, "terms": 1, "memories": 0}),
+    ]
+    laptop = _bearer(LAPTOP_KEY)  # a maintainer
+    assert client.get("/knowledge/export", headers=laptop).status_code == 403
+    assert client.post("/knowledge/import", json=file, headers=laptop).status_code == 403

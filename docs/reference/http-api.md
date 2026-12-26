@@ -140,6 +140,13 @@ A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens cou
 | `DELETE /memories/{id}` | Your own memory, or any key's for a `maintainer` (204); notes made from it stay, with its `memory_id` |
 | `POST /memories/{id}/note` `{target_kind, target_ref, repo?, text?, note_type?}` | A note made from the memory: always a proposal, its text the memory's unless given |
 
+## Export and import
+
+| Endpoint | Does |
+|---|---|
+| `GET /knowledge/export` | The workspace's notes, glossary and every key's memories as one JSON file ([export and import](../self-hosting/deployment.md#export-and-import)) |
+| `POST /knowledge/import` | Add what an exported file holds and the workspace does not have; answers with what was added, skipped and left out per kind, and the repositories missing here (422 for another format, or when embedding fails: then nothing was added) |
+
 ## Dashboard
 
 | Endpoint | Does |

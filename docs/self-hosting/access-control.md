@@ -106,6 +106,7 @@ access control: names no key can have), the action, its target, a few details an
 | Workspaces and repositories | `workspace.create`, `repo.index`, `repo.snapshot`, `repo.delete`, `repo.token`, `repo.webhook_secret` |
 | Documents and schema files | `document.upload`, `document.delete`, `schema.upload`, `schema.delete` |
 | Graph edits | `graph.edit_entity`, `graph.edit_relation`, `graph.merge_entities`, `graph.delete_entity`, `graph.delete_relation` |
+| Export and import | `knowledge.export`, `knowledge.import` |
 | Other deletions | `note.delete`, `term.delete`, `memory.delete`, `agent.delete` |
 
 - Work done by the queue (an index, a graph edit, a deletion) is recorded when it is asked for,

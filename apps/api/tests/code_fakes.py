@@ -556,7 +556,7 @@ class FakeTerms:
             author=actor,
             verified_by=fields.get("verified_by"),
             verified_at=fields.get("verified_at"),
-            created_at=now,
+            created_at=fields.get("created_at", now),
             updated_at=now,
         )
         self.terms[term.id] = term
@@ -634,7 +634,8 @@ class FakeAnnotations:
         values["candidates"] = tuple(values["candidates"])
         # Ids are never reused, as with BIGSERIAL, so a deleted note's id stays free.
         self._last_id += 1
-        note = Annotation(id=self._last_id, created_at=now, updated_at=now, **values)
+        values.setdefault("created_at", now)
+        note = Annotation(id=self._last_id, updated_at=now, **values)
         self.notes[note.id] = note
         self._log(
             note.id, actor, "created", None, {k: v for k, v in fields.items() if k not in UNLOGGED}

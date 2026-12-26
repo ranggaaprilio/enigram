@@ -203,6 +203,11 @@ class MemoryRepository(Protocol):
 
     async def add(self, text: str, api_key: str | None) -> tuple[int, datetime]: ...
 
+    async def restore(self, items: list[tuple[str, str | None, datetime]]) -> None:
+        """Memories from an export: (text, key name, created at). All are embedded before the
+        first is stored, so a failing embedding service leaves nothing behind."""
+        ...
+
     async def search(
         self, query: str, api_key: str | None, limit: int = 5, *, every_key: bool = False
     ) -> "MemorySearch":

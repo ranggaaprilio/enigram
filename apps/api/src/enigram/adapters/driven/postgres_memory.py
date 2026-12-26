@@ -14,6 +14,7 @@ from enigram.domain.memory import MEMORY_MAX_CHARS, MEMORY_SEARCH_MAX, Memory, M
 
 log = logging.getLogger(__name__)
 
+RESTORE_BATCH = 32  # texts per embedding call; one is at most MEMORY_MAX_CHARS
 Embed = Callable[[list[str]], Awaitable[np.ndarray]]
 
 
@@ -84,15 +85,18 @@ class PostgresMemoryStore:
             )
 
     async def _embed(self, text: str) -> str:
+        return (await self._embed_all([text]))[0]
+
+    async def _embed_all(self, texts: list[str]) -> list[str]:
         try:
-            vectors = np.asarray(await self.embed([text]))
+            vectors = np.asarray(await self.embed(texts))
         except Exception as e:  # the embedding client raises its own errors (Voyage down, ...)
             raise EnigramError(f"Embedding failed: {e}") from e
-        if vectors.shape != (1, self.dim):
+        if vectors.shape != (len(texts), self.dim):
             raise EnigramError(
-                f"Embedding returned shape {vectors.shape}, expected (1, {self.dim})"
+                f"Embedding returned shape {vectors.shape}, expected ({len(texts)}, {self.dim})"
             )
-        return _vector(vectors[0])
+        return [_vector(v) for v in vectors]
 
     async def add(self, text: str, api_key: str | None) -> tuple[int, datetime]:
         text = text.strip()
@@ -113,6 +117,23 @@ class PostgresMemoryStore:
         )
         log.info("[memory] added %d for %s", row["id"], api_key or "-")
         return row["id"], row["created_at"]
+
+    async def restore(self, items: list[tuple[str, str | None, datetime]]) -> None:
+        self._guard_model()
+        vectors: list[str] = []
+        for start in range(0, len(items), RESTORE_BATCH):
+            batch = items[start : start + RESTORE_BATCH]
+            vectors += await self._embed_all([text for text, _, _ in batch])
+        await self.pool.executemany(
+            "INSERT INTO enigram_memories "
+            "(workspace, api_key, text, embedding, embed_model, created_at) "
+            "VALUES ($1, $2, $3, $4::vector, $5, $6)",
+            [
+                (self.workspace, key, text, vector, self.embed_model, at)
+                for (text, key, at), vector in zip(items, vectors, strict=True)
+            ],
+        )
+        log.info("[memory] restored %d", len(items))
 
     async def search(
         self, query: str, api_key: str | None, limit: int = 5, *, every_key: bool = False

@@ -109,6 +109,7 @@ _COLUMNS = {
     "summary_kind": "summary_kind",
     "summary_text": "summary_text",
     "conflict_reason": "conflict_reason",
+    "created_at": "created_at",  # an imported note keeps its own
 }
 
 

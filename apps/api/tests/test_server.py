@@ -51,6 +51,13 @@ class FakeMemoryStore:
         self.notes.append((api_key, memory))
         return memory.id, memory.created_at
 
+    async def restore(self, items):
+        if self.error:
+            raise EnigramError(self.error)
+        for text, key, at in items:
+            memory = Memory(len(self.notes) + 1, text, 0.0, at, key, self.model)
+            self.notes.append((key, memory))
+
     async def search(self, query, api_key, limit=5, *, every_key=False):
         hits = [
             dataclasses.replace(m, score=1.0 if query in m.text else 0.0)
