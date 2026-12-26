@@ -161,7 +161,11 @@ class JobRepository(Protocol):
         `extra`, `origins` and `verification`. Queries without a result are left out."""
         ...
 
-    async def list_queries(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    async def list_queries(
+        self, limit: int = 50, api_key: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Newest first, without results; `api_key`: only what that principal asked."""
+        ...
 
     async def search_graph(
         self,

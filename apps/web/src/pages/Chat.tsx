@@ -27,6 +27,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react'
+import { useAccess } from '../access'
 import {
   createChatSession,
   deleteChatSession,
@@ -244,6 +245,7 @@ export default function Chat() {
   }
 
   const writable = id === null || !!session?.mine
+  const everyone = useAccess().can('maintainer') // a trace is its asker's and a maintainer's
   // Left of the chat's title from md up, the same button whether the list is open or not.
   const lead = (
     <span className="flex shrink-0 items-center gap-1 max-md:hidden">
@@ -317,7 +319,12 @@ export default function Chat() {
             <div className="relative min-h-0 flex-1 overflow-y-auto">
               <div className="mx-auto w-full max-w-3xl py-4">
                 {(session?.messages.length ?? 0) > 0 || turn ? (
-                  <Conversation messages={session?.messages ?? []} turn={turn} label={label} />
+                  <Conversation
+                    messages={session?.messages ?? []}
+                    turn={turn}
+                    label={label}
+                    traces={writable || everyone}
+                  />
                 ) : (
                   <Start
                     agents={agents}
@@ -652,6 +659,7 @@ function Conversation(props: {
   messages: ChatMessage[]
   turn: Turn | null
   label: (agent: string | null) => string
+  traces: boolean // may the reader open the answers' traces
 }) {
   const { messages, turn, label } = props
   const end = useRef<HTMLLIElement>(null)
@@ -681,13 +689,14 @@ function Conversation(props: {
                   pending={pending}
                   steps={turn?.steps ?? {}}
                   label={label}
+                  traces={props.traces}
                 />
               </li>
             ) : (
               <>
                 {x.answers.map((m) => (
                   <li key={m.id} className="min-w-0">
-                    <AgentAnswer message={m} label={label} />
+                    <AgentAnswer message={m} label={label} traces={props.traces} />
                   </li>
                 ))}
                 {pending.map((agent) => (
@@ -727,7 +736,11 @@ function AgentName({ children }: { children: string }) {
   )
 }
 
-function AgentAnswer(props: { message: ChatMessage; label: (agent: string | null) => string }) {
+function AgentAnswer(props: {
+  message: ChatMessage
+  label: (agent: string | null) => string
+  traces: boolean
+}) {
   const m = props.message
   async function copy() {
     try {
@@ -763,7 +776,9 @@ function AgentAnswer(props: { message: ChatMessage; label: (agent: string | null
           </Button>
         )}
         {!m.error && m.query_id !== null && <AnswerFeedback message={m} />}
-        {m.query_id !== null && <WsLink to={`/trace/${m.query_id}`}>View trace</WsLink>}
+        {props.traces && m.query_id !== null && (
+          <WsLink to={`/trace/${m.query_id}`}>View trace</WsLink>
+        )}
         {m.tokens > 0 && <span>{m.tokens.toLocaleString('en-US')} tokens</span>}
       </div>
     </>
@@ -792,6 +807,7 @@ function Panel(props: {
   pending: string[]
   steps: Record<string, string>
   label: (agent: string | null) => string
+  traces: boolean
 }) {
   const { answers, pending, label } = props
   const agents = [...answers.map((m) => m.agent ?? ''), ...pending]
@@ -822,7 +838,7 @@ function Panel(props: {
       <div className={cn('grid gap-4', agents.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
         {answers.map((m) => (
           <div key={m.id} className={cn('min-w-0', m.agent !== current && 'max-lg:hidden')}>
-            <AgentAnswer message={m} label={label} />
+            <AgentAnswer message={m} label={label} traces={props.traces} />
           </div>
         ))}
         {pending.map((agent) => (

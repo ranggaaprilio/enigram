@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useAccess } from '../access'
 import {
   ApiError,
   type AgentStep,
@@ -40,6 +41,7 @@ function outcome(q: QuerySummary): ReactNode {
 }
 
 export function TraceList() {
+  const everyone = useAccess().can('maintainer')
   const [rows, setRows] = useState<QuerySummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -60,7 +62,11 @@ export function TraceList() {
     <section>
       <PageHeader
         title="Trace"
-        description="Every question asked, with what was retrieved to answer it."
+        description={
+          everyone
+            ? 'Every question asked, with what was retrieved to answer it.'
+            : "Your questions, with what was retrieved to answer them. A maintainer sees everyone's."
+        }
         action={
           <Button type="button" variant="secondary" onClick={() => void load()}>
             <RefreshCw /> Refresh

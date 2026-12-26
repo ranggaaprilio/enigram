@@ -104,7 +104,8 @@ A new member gets `viewer`. Setting up keys and sign-in: [Access control](../sel
 
 | Route | Minimum |
 |---|---|
-| `POST /query`, `GET /queries`, `GET /queries/{id}` | `viewer` (traces show every key's questions in the workspace) |
+| `POST /query` | `viewer` |
+| `GET /queries`, `GET /queries/{id}` | `viewer` (its own questions) / `maintainer` (every key's) |
 | `GET /conflicts` | `viewer` |
 | `POST /conflicts/detect` | `maintainer` |
 | `GET /graph/search`, `/graph/relations`, `/graph/types` | `viewer` |

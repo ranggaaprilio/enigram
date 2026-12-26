@@ -105,7 +105,7 @@ peran `maintainer`.
 | `GET /conflicts` | `viewer` | |
 | `POST /conflicts/detect` | `maintainer` | Memakai token |
 | `POST /query` | `viewer` | Memakai token; dihitung ke budget per key dan workspace |
-| `GET /queries`, `GET /queries/{id}` | `viewer` | Trace berisi pertanyaan semua key di workspace itu |
+| `GET /queries`, `GET /queries/{id}` | `viewer` | Trace sendiri; semua key mulai `maintainer` (owner, 2026-12-26) |
 | `GET /graph/search` | `viewer` | |
 | `POST /graph/entity/edit`, `/relation/edit`, `/entity/merge` | `maintainer` | |
 | `DELETE /graph/entity/{name}`, `DELETE /graph/relation` | `maintainer` | |

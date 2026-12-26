@@ -266,13 +266,17 @@ class PostgresJobStore:
         )
         return {r["id"]: _loads(r["result"]) for r in rows}
 
-    async def list_queries(self, limit: int = 50) -> list[dict[str, Any]]:
+    async def list_queries(
+        self, limit: int = 50, api_key: str | None = None
+    ) -> list[dict[str, Any]]:
         """Newest first, without the stored result: the list view only needs the summary."""
         rows = await self.pool.fetch(
             "SELECT id, source, question, mode, found, query_secs, error, api_key, created_at "
-            "FROM enigram_queries WHERE workspace = $1 ORDER BY id DESC LIMIT $2",
+            "FROM enigram_queries WHERE workspace = $1 AND ($3::text IS NULL OR api_key = $3) "
+            "ORDER BY id DESC LIMIT $2",
             self.workspace,
             limit,
+            api_key,
         )
         return [dict(r) for r in rows]
 

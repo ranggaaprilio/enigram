@@ -18,8 +18,8 @@ stable `code` next to its `detail`: see [Error codes](errors.md).
 | Endpoint | Does |
 |---|---|
 | `POST /query` `{"question", "mode": "mix"\|"naive", "scope": "auto"\|"docs"\|"code", "repo"?}` | Answer with sources, chunks, entities and relations, plus its stored `id`. `scope` defaults to `auto` (the router picks code, documents or both; decision in `extra.route`); `"code"` asks the code agent. `mode` applies to the documents only; `repo` is a repository URL and makes `auto` a code question |
-| `GET /queries?limit=50` | Recent queries, newest first, without their traces (`limit` 1-200) |
-| `GET /queries/{id}` | The stored trace of an earlier query |
+| `GET /queries?limit=50` | Recent queries, newest first, without their traces (`limit` 1-200); below `maintainer` only the caller's own |
+| `GET /queries/{id}` | The stored trace of an earlier query; below `maintainer` another person's is a 404 |
 
 ## Chat
 

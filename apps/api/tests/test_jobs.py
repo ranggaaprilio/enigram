@@ -205,6 +205,15 @@ async def test_list_queries_newest_first_per_workspace(store, pool):
     assert await other.list_queries() == []
 
 
+async def test_list_queries_of_one_asker(store):
+    mine = await store.log_query("api", "Mine?", "mix", error="x", api_key="ann")
+    await store.log_query("api", "Theirs?", "mix", error="x", api_key="bob")
+    await store.log_query("api", "Nobody's?", "mix", error="x")
+
+    assert [r["id"] for r in await store.list_queries(1, api_key="ann")] == [mine]
+    assert await store.list_queries(api_key="") == []
+
+
 @pytest.fixture
 async def graph_rows(store, pool):
     """Nodes and an edge in the store's workspace, in LightRAG's own tables (if they exist)."""

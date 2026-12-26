@@ -89,9 +89,13 @@ class FakeJobStore:
     async def answer_sources(self, query_ids):
         return {q["id"]: q["result"] for q in self.queries if q["id"] in query_ids and q["result"]}
 
-    async def list_queries(self, limit=50):
+    async def list_queries(self, limit=50, api_key=None):
         keep = ("id", "source", "question", "mode", "found", "error", "api_key", "created_at")
-        return [{k: q[k] for k in keep} for q in reversed(self.queries)][:limit]
+        return [
+            {k: q[k] for k in keep}
+            for q in reversed(self.queries)
+            if api_key in (None, q["api_key"])
+        ][:limit]
 
     async def search_graph(self, phrase="", limit=50, offset=0, entity_type=None):
         self.searches.append((phrase, limit, offset, entity_type))
