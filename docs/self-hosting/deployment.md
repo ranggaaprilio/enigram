@@ -125,6 +125,19 @@ it is killed:
 - Kubernetes: `terminationGracePeriodSeconds`.
 - Cloud Run kills 10 s after SIGTERM, so set `SHUTDOWN_GRACE_SECS=4` there.
 
+## Failed jobs
+
+The worker tries a job again when its failure may pass by itself: a timeout, a lost connection, a
+429 or a 5xx from a provider, git not reaching the host, or document chunks the engine left
+undone (finished ones are skipped). It waits 1 minute, then 5; after the third attempt the job is
+`failed`. Meanwhile it is `queued` with the `error`, `attempts` and `run_after` in
+`GET /jobs/{id}`, and other jobs run. Anything else (a wrong token, no such branch, a parse error)
+fails at once, and so does a graph edit.
+
+A job that was running when the worker stopped starts again with the worker, and that counts as
+an attempt: a job that crashes the worker three times is `failed`. Three restarts by hand during
+one long job have the same effect; queue it again then.
+
 ## Token caps
 
 Every chat-model call (LightRAG extraction and answers, summaries, the code agent, judges) and
@@ -132,7 +145,7 @@ every code embedding is counted, and three caps bound the spend. `0` turns one o
 
 | Variable | Default | Effect |
 |---|---|---|
-| `MAX_TOKENS_PER_JOB` | 2,000,000 | A worker job that crosses it stops with status `budget_exceeded`. Its partial result is kept; summaries already saved are reused when it is queued again |
+| `MAX_TOKENS_PER_JOB` | 2,000,000 | Per attempt: a worker job that crosses it stops with status `budget_exceeded`. Its partial result is kept; summaries already saved are reused when it is queued again |
 | `DAILY_TOKEN_BUDGET` | 20,000,000 | Jobs and queries together, per workspace and UTC day. When used up, queued jobs finish as `budget_exceeded` without running, and `POST /repos`, the webhook, `POST /query` and MCP `query_knowledge_base` answer 429 |
 | `PER_KEY_DAILY_TOKENS` | 2,000,000 | Per API key name and UTC day on the query path (`/query`, MCP): 429 once used up, so a leaked key cannot burn the budget |
 

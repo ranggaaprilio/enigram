@@ -22,6 +22,8 @@ export interface Job {
   started_at: string | null
   finished_at: string | null
   progress?: JobProgress | null // a running repository job's stage (Pipeline page)
+  attempts?: number // how often it was started
+  run_after?: string | null // queued again after a failure (`error`): not before this
 }
 
 // The stage a repository job is in; from the scan on, `detail.stages` lists every stage of the run.

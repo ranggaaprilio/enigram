@@ -12,7 +12,7 @@ import asyncpg
 from enigram.application.budget import today
 from enigram.config import Config
 from enigram.domain.errors import EnigramError
-from enigram.domain.job import ACTIVE, Job
+from enigram.domain.job import ACTIVE, MAX_ATTEMPTS, Job
 
 if TYPE_CHECKING:
     from enigram.domain.answer import QueryResult
@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS enigram_jobs (
 CREATE INDEX IF NOT EXISTS enigram_jobs_queue ON enigram_jobs (workspace, status, id);
 -- A running repository job's stage (clone, scan, code, docs), for the Pipeline page.
 ALTER TABLE enigram_jobs ADD COLUMN IF NOT EXISTS progress JSONB;
+-- Retries (domain/job.py): how often it was started, and when a waiting one may start again.
+ALTER TABLE enigram_jobs ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE enigram_jobs ADD COLUMN IF NOT EXISTS run_after TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS enigram_queries (
     id BIGSERIAL PRIMARY KEY,
     workspace TEXT NOT NULL,
@@ -66,6 +69,22 @@ CREATE TABLE IF NOT EXISTS enigram_workspaces (
 """
 
 
+# A claimed job: this start counts, whatever becomes of it.
+_START = (
+    "UPDATE enigram_jobs SET status = 'running', started_at = now(), attempts = attempts + 1, "
+    "run_after = NULL, error = NULL "
+)
+_READY = "status = 'queued' AND (run_after IS NULL OR run_after <= now())"
+# Jobs a stopped worker left running ($1: MAX_ATTEMPTS): queued again, or failed after the last.
+_REQUEUE = (
+    "UPDATE enigram_jobs SET status = CASE WHEN attempts < $1 THEN 'queued' ELSE 'failed' END, "
+    "started_at = CASE WHEN attempts < $1 THEN NULL ELSE started_at END, "
+    "finished_at = CASE WHEN attempts < $1 THEN NULL ELSE now() END, "
+    "error = CASE WHEN attempts < $1 THEN NULL "
+    "ELSE 'The worker stopped while running this job, ' || attempts || ' starts in all' END "
+)
+
+
 def _loads(value: str | None) -> Any:
     # asyncpg returns jsonb as text unless a codec is registered.
     return json.loads(value) if value is not None else None
@@ -84,6 +103,8 @@ def _job(row: asyncpg.Record) -> Job:
         finished_at=row["finished_at"],
         workspace=row["workspace"],
         progress=_loads(row["progress"]),
+        attempts=row["attempts"],
+        run_after=row["run_after"],
     )
 
 
@@ -132,10 +153,9 @@ class PostgresJobStore:
     async def claim(self) -> Job | None:
         """The oldest queued job, now running; SKIP LOCKED keeps two claimers apart."""
         row = await self.pool.fetchrow(
-            """
-            UPDATE enigram_jobs SET status = 'running', started_at = now()
-            WHERE id = (
-                SELECT id FROM enigram_jobs WHERE workspace = $1 AND status = 'queued'
+            f"""
+            {_START} WHERE id = (
+                SELECT id FROM enigram_jobs WHERE workspace = $1 AND {_READY}
                 ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1
             )
             RETURNING *
@@ -161,6 +181,20 @@ class PostgresJobStore:
             error,
         )
 
+    async def retry_later(
+        self, job_id: int, delay_secs: int, error: str, result: dict[str, Any] | None = None
+    ) -> None:
+        await self.pool.execute(
+            "UPDATE enigram_jobs SET status = 'queued', started_at = NULL, error = $3, "
+            "result = $4::jsonb, run_after = now() + make_interval(secs => $5) "
+            "WHERE workspace = $1 AND id = $2",
+            self.workspace,
+            job_id,
+            error,
+            json.dumps(result) if result is not None else None,
+            float(delay_secs),
+        )
+
     async def set_progress(self, job_id: int, progress: dict[str, Any]) -> None:
         await self.pool.execute(
             "UPDATE enigram_jobs SET progress = $3::jsonb WHERE workspace = $1 AND id = $2",
@@ -171,22 +205,21 @@ class PostgresJobStore:
 
     async def requeue_running(self) -> int:
         """Jobs a stopped worker left running; only safe while holding worker_lock."""
-        status = await self.pool.execute(
-            "UPDATE enigram_jobs SET status = 'queued', started_at = NULL "
-            "WHERE workspace = $1 AND status = 'running'",
+        rows = await self.pool.fetch(
+            f"{_REQUEUE} WHERE status = 'running' AND workspace = $2 RETURNING status",
+            MAX_ATTEMPTS,
             self.workspace,
         )
-        return int(status.split()[-1])  # "UPDATE <n>"
+        return sum(r["status"] == "queued" for r in rows)
 
     async def claim_any(self) -> Job | None:
         """The oldest queued job of any registered workspace, now running (one worker serves
         them all); jobs of unregistered workspaces wait."""
         row = await self.pool.fetchrow(
-            """
-            UPDATE enigram_jobs SET status = 'running', started_at = now()
-            WHERE id = (
+            f"""
+            {_START} WHERE id = (
                 SELECT id FROM enigram_jobs
-                WHERE status = 'queued' AND workspace IN (SELECT name FROM enigram_workspaces)
+                WHERE {_READY} AND workspace IN (SELECT name FROM enigram_workspaces)
                 ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1
             )
             RETURNING *
@@ -196,11 +229,12 @@ class PostgresJobStore:
 
     async def requeue_running_any(self) -> int:
         """Running jobs of every registered workspace back to queued; only under worker_lock."""
-        status = await self.pool.execute(
-            "UPDATE enigram_jobs SET status = 'queued', started_at = NULL "
-            "WHERE status = 'running' AND workspace IN (SELECT name FROM enigram_workspaces)"
+        rows = await self.pool.fetch(
+            f"{_REQUEUE} WHERE status = 'running' "
+            "AND workspace IN (SELECT name FROM enigram_workspaces) RETURNING status",
+            MAX_ATTEMPTS,
         )
-        return int(status.split()[-1])
+        return sum(r["status"] == "queued" for r in rows)
 
     async def get_job(self, job_id: int) -> Job | None:
         row = await self.pool.fetchrow(

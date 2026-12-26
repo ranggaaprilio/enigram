@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import asyncpg
@@ -69,6 +70,48 @@ async def test_finish_and_requeue(store):
         True,
     )
     assert [(j.id, j.status) for j in await store.active_jobs()] == [(running.id, "queued")]
+
+
+async def _due(store, job_id):
+    await store.pool.execute("UPDATE enigram_jobs SET run_after = now() WHERE id = $1", job_id)
+
+
+async def test_a_job_that_waits_lets_others_past_and_starts_again_when_due(store):
+    job = await store.enqueue("index", {"book": "a"})
+    assert (job.attempts, job.run_after) == (0, None)
+    assert (await store.claim()).attempts == 1
+
+    await store.retry_later(job.id, 60, "429", result={"failed": ["a"]})
+
+    waiting = await store.get_job(job.id)
+    assert (waiting.status, waiting.error, waiting.started_at) == ("queued", "429", None)
+    assert 50 < (waiting.run_after - datetime.now(UTC)).total_seconds() <= 60
+    assert [j.id for j in await store.active_jobs()] == [job.id]
+    other = await store.enqueue("index", {"book": "b"})
+    assert (await store.claim()).id == other.id
+    assert await store.claim() is None
+
+    await _due(store, job.id)
+    again = await store.claim()
+    assert (again.id, again.attempts, again.error, again.run_after) == (job.id, 2, None, None)
+
+
+async def test_a_job_that_stops_the_worker_three_times_is_not_queued_again(store):
+    job = await store.enqueue("index", {"book": "a"})
+    requeued = []
+    for _ in range(3):
+        assert (await store.claim()).id == job.id
+        requeued.append(await store.requeue_running())  # what a starting worker does
+
+    assert requeued == [1, 1, 0]
+    assert await store.claim() is None
+    stopped = await store.get_job(job.id)
+    assert (stopped.status, stopped.attempts, stopped.finished_at is not None) == (
+        "failed",
+        3,
+        True,
+    )
+    assert stopped.error == "The worker stopped while running this job, 3 starts in all"
 
 
 async def test_set_progress_round_trip(store):
