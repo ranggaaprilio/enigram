@@ -173,14 +173,43 @@ async def test_check_change_separates_agreeing_and_unclear_verdicts():
         (DISCOUNT.id, "verified", "Returns the discounted total."),
         (DISCOUNT.id, "verified", "Rounds to cents."),
     )
-    verdicts = {"Returns the discounted total.": noul(0.02), "Rounds to cents.": noul(0.5)}
-    decider = FakeDecider({"conflict": lambda state: verdicts[state["note"]]})
+
+    def verdict(state):  # the change is what makes the second note unclear
+        old = "pct > 30" in state["code"][DISCOUNT.id]
+        return noul(0.5 if state["note"] == "Rounds to cents." and not old else 0.02)
+
+    decider = FakeDecider({"conflict": verdict})
 
     result = await check_change(decider, graph, notes, 1, DROP_CHECK)
 
     assert result.violations == []
     assert [(u.note_id, u.p) for u in result.uncertain] == [(2, 0.5)]
     assert result.checked == 2
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "reported"),
+    [(0.43, 0.39, False), (0.40, 0.45, False), (0.95, 0.5, False), (0.40, 0.65, True)],
+)
+async def test_check_change_only_counts_a_doubt_that_was_there_before(before, after, reported):
+    graph, notes = await _world((DISCOUNT.id, "verified", "Valid for 30 seconds."))
+    asked = lambda state: noul(before if "pct > 30" in state["code"][DISCOUNT.id] else after)  # noqa: E731
+
+    result = await check_change(FakeDecider({"conflict": asked}), graph, notes, 1, DROP_CHECK)
+
+    assert [u.p for u in result.uncertain] == ([after] if reported else [])
+    assert (result.violations, result.checked) == ([], 1)
+    assert result.unsure_before == (0 if reported else 1)
+
+
+async def test_check_change_reports_a_note_when_the_decider_fails():
+    graph, notes = await _world((DISCOUNT.id, "verified", "Valid for 30 seconds."))
+    decider = FakeDecider(error="down")
+
+    result = await check_change(decider, graph, notes, 1, DROP_CHECK)
+
+    assert [(u.note_id, u.p) for u in result.uncertain] == [(1, None)]
+    assert (len(decider.calls), result.unsure_before) == (1, 0)
 
 
 async def test_check_change_reports_notes_on_a_removed_symbol_without_asking():

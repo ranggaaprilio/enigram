@@ -235,6 +235,9 @@ the decision layer reads every `verified` note on that symbol against the new co
 - `violations`: notes the changed code contradicts, with the probability and the reason, and
   notes whose symbol the change removes.
 - `uncertain`: notes without a clear verdict.
+- `unsure_before`: how many more notes got no clear verdict but were as unclear on the indexed
+  code, so the change is not the reason (for example a note on a library's default, which the code
+  does not show).
 - `skipped`: parts of the diff that were not checked, because no indexed symbol is at those lines
   or the lines differ from the indexed commit (re-index, or diff against the indexed commit).
 - `symbols`, `checked`, `not_checked`: the symbols that were mapped, the notes read, and the
@@ -246,7 +249,8 @@ the decision layer reads every `verified` note on that symbol against the new co
 - `table_users`: for each SQL table the diff touches (itself or one of its columns, as in a
   migration), the code whose SQL strings read or write it, up to 20 per table.
 
-Nothing is stored. It needs the decision layer and spends query tokens (one decision per note).
+Nothing is stored. It needs the decision layer and spends query tokens (one decision per note,
+a second one when the verdict is not clear).
 Over REST it is `POST /check-change`, which a [GitHub Action](pull-requests.md) can run on every pull
 request.
 

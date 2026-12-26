@@ -23,7 +23,10 @@ from enigram.domain.pii import PII_PREFIX
 from enigram.domain.secrets import redact
 
 DIFF_MAX_CHARS = 200_000
-MAX_NOTES = 20  # decisions per call; the rest is counted in `not_checked`
+MAX_NOTES = 20  # notes per call; the rest is counted in `not_checked`
+# How much a change must raise P(conflict) for a note without a clear verdict to be reported. The
+# same code asked twice differs by a few hundredths.
+DOUBT_RISE = 0.1
 MAX_TABLE_USERS = 20  # per touched table
 REMOVED = "The change removes this symbol, so the note loses its target."
 NO_SYMBOL = "no indexed symbol at these lines"
@@ -84,6 +87,7 @@ class ChangeCheck:
     table_users: list[TableUse] = field(default_factory=list)  # code that uses a touched table
     checked: int = 0  # notes the decision layer read
     not_checked: int = 0  # notes over MAX_NOTES
+    unsure_before: int = 0  # no clear verdict, but the indexed code raises the same doubt
 
 
 def _path(line: str) -> str | None:
@@ -260,6 +264,11 @@ async def check_change(
             if conflict:
                 result.violations.append(NoteHit(note.id, c.symbol.id, note.text, p, why))
             elif conflict is None:
+                if p is not None:
+                    _, old, _ = await check_conflict(decider, graph, repo_id, c.symbol, note.text)
+                    if old is not None and p < old + DOUBT_RISE:
+                        result.unsure_before += 1
+                        continue
                 result.uncertain.append(NoteHit(note.id, c.symbol.id, note.text, p, None))
     return result
 

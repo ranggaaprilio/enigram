@@ -50,7 +50,8 @@ The runner must reach Enigram: a server on your own network needs a self-hosted 
 ## What you see
 
 Each broken note is a warning on the changed file, and the job summary lists them with the reason.
-Notes without a clear verdict are listed for you to read. The job itself passes, unless
+Notes without a clear verdict are listed for you to read, unless the
+code was as unclear before the change: those are only counted. The job itself passes, unless
 `fail-on-violation` is `true`: start without it, as the verdicts are a model's and can be wrong.
 
 :::warning
@@ -61,8 +62,9 @@ Warnings and summaries show the text of notes. On a public repository everyone c
 
 ## Limits
 
-- **It costs tokens:** one model decision per verified note on the changed code, up to 20 per
-  request, on every push to the pull request. The caps of a query apply (`DAILY_TOKEN_BUDGET`,
+- **It costs tokens:** one model decision per verified note on the changed code (a second one when
+  the verdict is not clear), up to 20 notes per request, on every push to the pull request. The
+  caps of a query apply (`DAILY_TOKEN_BUDGET`,
   `PER_KEY_DAILY_TOKENS`).
 - Code that differs from the indexed commit is not checked, and the summary counts such places.
   Keep the index up to date with the branch that pull requests go to: this never fails the job.

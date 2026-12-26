@@ -536,6 +536,7 @@ async def test_check_change(cfg):
         "table_users": [],
         "checked": 1,
         "not_checked": 0,
+        "unsure_before": 0,
     }
     assert not_a_diff.is_error and "No hunks in the diff" in not_a_diff.content[0].text
     assert other_repo.is_error and "is not indexed" in other_repo.content[0].text
