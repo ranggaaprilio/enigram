@@ -165,3 +165,33 @@ def test_only_a_references_heading_ends_the_body(heading):
     assert tag_origins(answer, [DOC])[0] == (
         f"References are checked here [1] [document].\n\n{heading}\n\n- [1] Handbook\n"
     )
+
+
+def test_citations_after_the_full_stop_count_for_their_own_sentence():
+    path = "src/app/(main)/[id]/a.ts:1-2@abc1234567"
+    answer = (
+        f"The guard runs first. {path} {CODE} Nobody checks the second one. "
+        f"Admins pass here! `{CODE}` The rule is written down. [1], note#7\n"
+        f"- It ends here. ({CODE})"
+    )
+
+    tagged, counts = tag_origins(answer, [DOC, NOTE])
+
+    assert tagged == (
+        f"The guard runs first {path} {CODE} [code]. "
+        "Nobody checks the second one [unsupported]. "
+        f"Admins pass here `{CODE}` [code]! "
+        "The rule is written down [1], note#7 [document][human].\n"
+        f"- It ends here ({CODE}) [code]."
+    )
+    assert counts == {"code": 3, "human": 1, "document": 1, "unsupported": 1}
+    assert tag_origins(tagged, [DOC, NOTE]) == (tagged, counts)
+
+
+def test_a_citation_that_opens_the_next_sentence_stays_there():
+    answer = f"Nothing is checked before that. {CODE} runs the guard."
+
+    assert (
+        tag_origins(answer, [])[0]
+        == f"Nothing is checked before that. {CODE} runs the guard [code]."
+    )

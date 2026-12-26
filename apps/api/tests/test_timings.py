@@ -5,6 +5,7 @@ import dataclasses
 
 import pytest
 from code_fakes import (
+    SHA,
     FakeCodeGraph,
     FakeDecider,
     FakeDocs,
@@ -24,7 +25,8 @@ from enigram.application.timings import STAGES
 from enigram.domain.chat import AGENTS
 
 STEP = 0.02
-LOOK, FOUND = tool_reply(("find_symbol", '{"name": "AppController"}')), answer_reply("Yes.")
+LOOK = tool_reply(("find_symbol", '{"name": "AppController"}'))
+FOUND = answer_reply(f"Yes src/app.controller.ts:7-17@{SHA[:12]}.")
 
 
 class SlowChat(ScriptedChat):
@@ -72,6 +74,15 @@ async def test_the_code_agent_times_its_loop_final_turn_and_guard(cfg, graph):
     check(timings, {"loop", "guard"})
     assert timings["tool_turns"] == 1
     assert STEP * 0.9 <= timings["final_turn"] <= timings["loop"] - STEP * 0.9
+
+
+async def test_a_citation_repair_is_its_own_stage_not_the_final_turn(cfg, graph):
+    replies = [LOOK, answer_reply("Yes."), FOUND]
+
+    result = await answer_with_agent(cfg, SlowChat(replies), graph, "q")
+
+    check(result.extra["timings"], {"loop", "repair"})
+    assert result.extra["timings"]["tool_turns"] == 1
 
 
 async def test_a_guard_that_asked_nothing_is_null(cfg, graph):

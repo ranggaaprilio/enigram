@@ -68,22 +68,30 @@ from enigram.domain.budget import BudgetExceeded
 from enigram.domain.citations import check_citations
 from enigram.domain.code import CodeCitation, CodeSymbol, parse_code_citations
 from enigram.domain.errors import EnigramError, NotFound, RepoNotIndexed
+from enigram.domain.origin import REFS
 from enigram.domain.secrets import redact
 
 log = logging.getLogger(__name__)
 
 AGENT_MODE = "enigram-agent"
-AGENT_VERSION = "3.14"  # bump when tool output, the prompt or the guard changes: busts the cache;
+AGENT_VERSION = "3.15"  # bump when tool output, the prompt or the guard changes: busts the cache;
 # 3.3: search_code fuses vector hits; 3.5: the loop runs on Pydantic AI; 3.6: citations that
 # point at nothing are removed, tags are never the model's, short sentences are tagged;
 # 3.7: sentence_relation has a `partly` answer and threshold 0.5; 3.8: the prompts name
 # JavaScript repos too (CODE_JAVASCRIPT); 3.9: absence claims not judged; 3.10: search_code
 # ranks exact names, then the vectors (no full-text fusion); 3.11: then CODE_RERANK_MODEL reranks;
-# 3.13: routes under /api are found; 3.14: read_file starts with the citation of its lines
+# 3.13: routes under /api are found; 3.14: read_file starts with the citation of its lines;
+# 3.15: an answer without any citation gets one more turn to add them
 AGENT_MAX_REPOS = 3
 # Lines read around a cited range when verifying its sentence: a claim about behaviour often
 # needs the code around the cited lines (plans/answer-verification.md, V2; tune on the dev split).
 CODE_CONTEXT_LINES = 20
+REPAIR_MESSAGE = (
+    "Your answer has no valid citation. Repeat it with the same content and wording, each sentence "
+    "ending with the citation of the tool result that shows it: `path:start-end@sha12` for code, "
+    "[n] for a document chunk, note#N for a team note. Cite only what a tool result above shows; "
+    "leave a sentence without one when none does. Reply with the answer only."
+)
 _NUMBERED_LINE = re.compile(r"\d+: ")
 _CODE_LINE = re.compile(r"(\d+): (.*)", re.DOTALL)
 # One clone or fetch per store at a time in this process: two questions about one repository
@@ -915,6 +923,84 @@ async def cited_code(
     }
 
 
+def _has_citation(text: str) -> bool:
+    return bool(parse_code_citations(text) or REFS.search(text) or NOTE_CITATION.search(text))
+
+
+def _covered(spans: list[tuple[int, int]], start: int, end: int) -> bool:
+    """Whether `spans` together hold every line of start-end. Compared as ranges, never line by
+    line: they come from tool output, where a file's own text may name any range."""
+    if start > end:
+        return False
+    for a, b in sorted(spans):
+        if a <= start <= b:
+            start = b + 1
+    return start > end
+
+
+async def _checked(
+    tools: CodeAgentTools,
+    text: str,
+    shown: dict[tuple[str, str], list[tuple[int, int]]] | None = None,
+) -> tuple[str, list[dict[str, str]]]:
+    """The answer without its invalid citations, and those. With `shown` (the ranges the tools
+    printed, by file and sha), a code citation of any other line is invalid too."""
+
+    def problem(c: CodeCitation) -> str | None:
+        if found := tools.citation_problem(c):
+            return found
+        if shown is None:
+            return None
+        spans = shown.get((c.file, c.sha[:12]), [])
+        return None if _covered(spans, c.start, c.end) else "lines not shown"
+
+    # Before the sources are made: a citation that points at nothing must not become one.
+    await tools.prepare_cited(text)
+    return await asyncio.to_thread(
+        check_citations,
+        text,
+        refs=set(tools.doc_citations),
+        notes=set(tools.notes_seen),
+        code_check=problem,
+    )
+
+
+async def _repair_citations(
+    chat: ChatModel, tools: CodeAgentTools, messages: list[dict[str, Any]], reply: ChatReply
+) -> tuple[ChatReply | None, dict[str, Any] | None]:
+    """One more model turn, without tools, for an answer that cites nothing although the tools
+    showed something to cite. The new reply when it now cites what they showed, else None, and
+    the record for extra["citation_repair"] (None: nothing to repair). The first answer is never
+    lost to a failed, cut or still uncited reply; only a token cap stops the query, as anywhere."""
+    if NO_ANSWER_MARKER in reply.text or not reply.text.strip() or _has_citation(reply.text):
+        return None, None
+    shown: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    for m in messages:
+        if m.get("role") == "tool":
+            for c in parse_code_citations(str(m.get("content") or "")):
+                shown.setdefault((c.file, c.sha[:12]), []).append((c.start, c.end))
+    if not (shown or tools.doc_citations or tools.notes_seen):
+        return None, None
+    ask = [
+        *messages,
+        {"role": "assistant", "content": reply.text},
+        {"role": "user", "content": REPAIR_MESSAGE},
+    ]
+    try:
+        again = await chat.chat(ask, temperature=0.0)
+    except BudgetExceeded:
+        raise
+    except EnigramError as e:
+        log.warning("[agent] citation repair failed: %s", e)
+        return None, {"action": "kept", "error": str(e)}
+    record: dict[str, Any] = {"tokens_in": again.tokens_in, "tokens_out": again.tokens_out}
+    text, invalid = await _checked(tools, again.text, shown)
+    if again.finish_reason == "length" or NO_ANSWER_MARKER in text or not _has_citation(text):
+        return None, {"action": "kept", "reason": "no usable citation", "invalid": invalid} | record
+    record = {"action": "repaired", "answer": reply.text, "invalid": invalid} | record
+    return dataclasses.replace(again, text=text), record
+
+
 async def answer_with_agent(
     cfg: Config,
     chat: ChatModel,
@@ -1024,16 +1110,18 @@ async def answer_with_agent(
         summary=summary,
     )
     loop_secs = time.perf_counter() - start
-    # Before the sources are made: a citation that points at nothing must not become one.
-    await tools.prepare_cited(loop.reply.text)
-    text, invalid = await asyncio.to_thread(
-        check_citations,
-        loop.reply.text,
-        refs=set(tools.doc_citations),
-        notes=set(tools.notes_seen),
-        code_check=tools.citation_problem,
+    final_turn, tool_turns = counting.last_secs, counting.turns - 1
+    text, invalid = await _checked(tools, loop.reply.text)
+    reply = dataclasses.replace(loop.reply, text=text)
+    repair_start = time.perf_counter()
+    repaired, repair = await _repair_citations(counting, tools, messages, reply)
+    repair_secs = time.perf_counter() - repair_start if repair else None
+    loop = dataclasses.replace(
+        loop,
+        reply=repaired or reply,
+        tokens_in=loop.tokens_in + (repair or {}).get("tokens_in", 0),
+        tokens_out=loop.tokens_out + (repair or {}).get("tokens_out", 0),
     )
-    loop = dataclasses.replace(loop, reply=dataclasses.replace(loop.reply, text=text))
     result = loop_answer(
         question,
         loop,
@@ -1043,6 +1131,7 @@ async def answer_with_agent(
             "diagnostics": tools.diagnostics() | {"turns": counting.turns},
             "repos": {r["indexed_sha"][:12]: tools.names[r["id"]] for r in repos},
             "citations": {"invalid": invalid},
+            **({"citation_repair": repair} if repair else {}),
         },
         notes=tools.notes_seen,
         resolve_target=tools.target_of,
@@ -1076,8 +1165,9 @@ async def answer_with_agent(
         result,
         asked,
         loop=loop_secs,
-        final_turn=counting.last_secs,
-        tool_turns=counting.turns - 1,
+        final_turn=final_turn,
+        tool_turns=tool_turns,
+        repair=repair_secs,
         guard=guard_secs,
         verify=verify_secs,
     )
@@ -1088,8 +1178,10 @@ async def answer_with_agent(
         loop.tokens_out,
         " (budget exhausted)" if loop.exhausted else "",
     )
-    # A guard decision or a query embedding that failed is transient: do not cache the answer.
-    failed = tools.semantic_error is not None or any(
+    # A guard decision, a query embedding or a citation repair that failed is transient: do not
+    # cache the answer.
+    transient = tools.semantic_error is not None or "error" in (repair or {})
+    failed = transient or any(
         t.get("purpose") in (GUARD_PURPOSE, VERIFY_PURPOSE) and "error" in t
         for t in result.extra["decisions"]
     )

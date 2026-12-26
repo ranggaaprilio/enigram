@@ -38,7 +38,12 @@ const record: QueryRecord = {
     chunks: [{ ref: 1, chunk_id: 'chunk-abc', text: 'Mira Okafor designed the protocol.' }],
     entities: [{ name: 'Lighthouse Protocol', type: 'artifact', description: 'A protocol.' }],
     relations: [
-      { source: 'Mira Okafor', target: 'Lighthouse Protocol', keywords: 'designed', description: 'd' },
+      {
+        source: 'Mira Okafor',
+        target: 'Lighthouse Protocol',
+        keywords: 'designed',
+        description: 'd',
+      },
     ],
     found: true,
     query_secs: 4.8,
@@ -57,7 +62,11 @@ describe('Trace', () => {
   it('lists queries with their outcome', async () => {
     mockFetch({
       'GET /api/queries?limit=50': {
-        body: [summary(3), summary(2, { found: false }), summary(1, { error: 'boom', found: null })],
+        body: [
+          summary(3),
+          summary(2, { found: false }),
+          summary(1, { error: 'boom', found: null }),
+        ],
       },
     })
 
@@ -118,7 +127,9 @@ describe('Trace', () => {
       confidence: null,
     }
     mockFetch({
-      'GET /api/queries/23': { body: { ...record, result: { ...record.result!, extra: { route } } } },
+      'GET /api/queries/23': {
+        body: { ...record, result: { ...record.result!, extra: { route } } },
+      },
     })
 
     renderAt('/trace/23')
@@ -176,6 +187,27 @@ describe('Trace', () => {
         'total 9.1 s: agent loop 7.9 s (2 tool turns, final turn 3.1 s) · guard 0.8 s',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('shows the turn that added missing citations', async () => {
+    const timings = {
+      total: 9.9,
+      rewrite: null,
+      route: null,
+      documents: null,
+      loop: 7.9,
+      repair: 1.5,
+      guard: null,
+      verify: null,
+      final_turn: 3.1,
+      tool_turns: 1,
+    }
+    const timed = { ...record.result!, extra: { timings } }
+    mockFetch({ 'GET /api/queries/23': { body: { ...record, result: timed } } })
+
+    renderAt('/trace/23')
+
+    expect(await screen.findByText(/ · citation repair 1.5 s$/)).toBeInTheDocument()
   })
 
   it('keeps the empty sections of a documents answer, which searched and found nothing', async () => {

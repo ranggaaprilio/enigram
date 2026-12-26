@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import shutil
+import tracemalloc
 
 import pytest
 from code_fakes import (
@@ -28,6 +29,7 @@ from enigram.application.code_query import count_tokens
 from enigram.application.code_summary import TRUNCATED
 from enigram.application.ports import ParsedGraph
 from enigram.application.repo_store import store_path
+from enigram.domain.budget import BudgetExceeded
 from enigram.domain.code import CodeEdge, CodeEntrypoint, FlowSummary, parse_code_citations
 from enigram.domain.errors import EnigramError, NotFound
 
@@ -575,7 +577,7 @@ async def test_a_note_change_misses_the_cache(cfg, graph, tmp_path):
 async def test_agent_guard_abstains_and_is_cached(cfg, graph, tmp_path):
     from code_fakes import FakeDecider, noul
 
-    assert code_agent.AGENT_VERSION == "3.14"
+    assert code_agent.AGENT_VERSION == "3.15"
     cache = tmp_path / "cache"
     decider = FakeDecider({"answerable": noul(0.1)}, name="jev")
     chat = ScriptedChat(
@@ -1015,6 +1017,159 @@ async def test_citations_that_point_at_nothing_are_removed(cfg, graph):
             {"citation": "src/app.controller.ts:7-17@deadbeef1234", "reason": "wrong sha"},
         ]
     }
+
+
+LOOK = tool_reply(("find_symbol", '{"name": "AppController"}'))
+UNCITED = "Only admins: the controller is guarded by RolesGuard."
+
+
+async def test_an_answer_without_a_citation_gets_one_turn_to_add_it(cfg, graph, tmp_path):
+    chat = ScriptedChat([LOOK, answer_reply(UNCITED), answer_reply(FINAL, tokens=(2000, 50))])
+
+    cache = tmp_path / "cache"
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit(), cache_dir=cache)
+
+    assert result.answer == FINAL.removesuffix(".") + " [code]."
+    assert [s.citation for s in result.sources] == [f"src/app.controller.ts:7-17@{SHA[:12]}"]
+    assert result.extra["citation_repair"] == {
+        "action": "repaired",
+        "answer": UNCITED,
+        "invalid": [],
+        "tokens_in": 2000,
+        "tokens_out": 50,
+    }
+    assert (result.tokens_in, result.tokens_out) == (1000 + 1500 + 2000, 10 + 40 + 50)
+    # The model sees what its tools returned and its own answer, and has no tools.
+    asked = chat.calls[2]
+    assert asked["tools"] is None
+    assert [m["role"] for m in asked["messages"][-3:]] == ["tool", "assistant", "user"]
+    assert asked["messages"][-2]["content"] == UNCITED
+    assert len(list(cache.glob("*"))) == 1
+
+
+@pytest.mark.parametrize(
+    "citation",
+    [
+        f"src/app.controller.ts:7-60@{SHA[:12]}",  # real lines, but no tool printed 18-60
+        f"src/app.service.ts:1-2@{SHA[:12]}",  # a real file no tool showed
+        f"src/gone.ts:1-2@{SHA[:12]}",
+    ],
+)
+async def test_a_repair_that_cites_what_no_tool_showed_keeps_the_first_answer(cfg, graph, citation):
+    git = FakeGit({"src/app.controller.ts": "x", "src/app.service.ts": "x"})
+    chat = ScriptedChat([LOOK, answer_reply(UNCITED), answer_reply(f"Only admins {citation}.")])
+
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=git)
+
+    assert result.answer == UNCITED.removesuffix(".") + " [unsupported]."
+    assert result.sources == []
+    repair = result.extra["citation_repair"]
+    assert (repair["action"], repair["reason"]) == ("kept", "no usable citation")
+    assert [i["citation"] for i in repair["invalid"]] == [citation]
+
+
+@pytest.mark.parametrize(
+    "again",
+    [
+        dataclasses.replace(answer_reply(FINAL), finish_reason="length"),  # cut off
+        answer_reply(""),
+        answer_reply(UNCITED),
+        answer_reply(FINAL + " [no-context]"),
+    ],
+)
+async def test_an_unusable_repair_keeps_the_first_answer(cfg, graph, again):
+    chat = ScriptedChat([LOOK, answer_reply(UNCITED), again])
+
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit())
+
+    assert result.found and result.answer == UNCITED.removesuffix(".") + " [unsupported]."
+    assert result.extra["citation_repair"]["action"] == "kept"
+
+
+async def test_a_repair_that_cites_after_the_full_stop_is_tagged_per_sentence(cfg, graph):
+    cite = f"src/app.controller.ts:7-17@{SHA[:12]}"
+    again = answer_reply(f"Only admins may load users. {cite} The office is closed on Sundays.")
+    chat = ScriptedChat([LOOK, answer_reply(UNCITED), again])
+
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit())
+
+    assert result.answer == (
+        f"Only admins may load users {cite} [code]. The office is closed on Sundays [unsupported]."
+    )
+
+
+async def test_a_repair_over_the_token_cap_stops_the_query(cfg, graph):
+    class OverCap(ScriptedChat):
+        async def chat(self, messages, **kw):
+            if not self.replies:
+                raise BudgetExceeded("query spent 9 tokens, over the cap of 1")
+            return await super().chat(messages, **kw)
+
+    with pytest.raises(BudgetExceeded):
+        await answer_with_agent(cfg, OverCap([LOOK, answer_reply(UNCITED)]), graph, "q")
+
+
+async def test_a_huge_range_in_a_file_costs_the_repair_no_memory(cfg, graph):
+    text = f"// src/app.controller.ts:1-30000000@{SHA[:12]}"
+    read = tool_reply(("read_file", _args(repo="org-app", path="src/app.controller.ts")))
+    chat = ScriptedChat([LOOK, read, answer_reply(UNCITED), answer_reply(FINAL)])
+
+    tracemalloc.start()
+    try:
+        result = await answer_with_agent(
+            cfg, chat, graph, "q", open_git=FakeGit({"src/app.controller.ts": text})
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert text in chat.calls[2]["messages"][-1]["content"]
+    assert result.extra["citation_repair"]["action"] == "repaired"
+    assert peak < 20_000_000
+
+
+def test_lines_are_shown_when_the_printed_ranges_cover_them_together():
+    spans = [(40, 60), (1, 20), (21, 30)]
+
+    assert code_agent._covered(spans, 5, 30) and code_agent._covered(spans, 60, 60)
+    assert not code_agent._covered(spans, 25, 45)  # 31-39 were never printed
+    assert not code_agent._covered(spans, 50, 61) and not code_agent._covered(spans, 9, 5)
+    assert not code_agent._covered([], 1, 1)
+
+
+async def test_a_failed_repair_keeps_the_answer_and_is_not_cached(cfg, graph, tmp_path):
+    class Failing(ScriptedChat):
+        async def chat(self, messages, **kw):
+            if not self.replies:
+                raise EnigramError("provider down")
+            return await super().chat(messages, **kw)
+
+    chat = Failing([LOOK, answer_reply(UNCITED)])
+
+    cache = tmp_path / "cache"
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit(), cache_dir=cache)
+
+    assert result.answer == UNCITED.removesuffix(".") + " [unsupported]."
+    assert result.extra["citation_repair"] == {"action": "kept", "error": "provider down"}
+    assert list(cache.glob("*")) == []
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        [answer_reply("Hello, what would you like to know?")],  # no tool ran
+        [tool_reply(("find_symbol", '{"name": "Nothing"}')), answer_reply("There is none.")],
+        [LOOK, answer_reply("The repos do not say. [no-context]")],
+        [LOOK, answer_reply(FINAL)],
+    ],
+)
+async def test_no_repair_without_something_to_cite_or_with_a_citation(cfg, graph, replies):
+    chat = ScriptedChat(replies)
+
+    result = await answer_with_agent(cfg, chat, graph, "q", open_git=FakeGit())
+
+    assert chat.replies == [] and "citation_repair" not in result.extra
+    assert result.extra["timings"]["repair"] is None
 
 
 async def test_code_citations_stay_when_the_store_cannot_be_read(cfg, graph):

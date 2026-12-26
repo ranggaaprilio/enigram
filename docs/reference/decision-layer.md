@@ -153,3 +153,7 @@ Every decision is in the answer's trace:
 - `extra.citations` lists the citations removed before the answer was tagged (a `[n]` of no
   source, a note the model was not shown, a code citation whose commit, file or lines do not
   exist), and on the documents path the inline code citations it could not check.
+- `extra.citation_repair` is there when an agent answer had no valid citation although the tools
+  had shown something to cite. The model then gets one more turn, without tools, to add them; a
+  code citation counts only when a tool printed those lines. `action` is `repaired` (with the
+  first `answer`) or `kept` (with the `reason` or `error`; the first answer stands).
