@@ -31,12 +31,14 @@ _TAGS = rf"(?:{_ORIGIN_TAG.pattern})+"
 _END_TAGS = re.compile(rf"{_TAGS}(?=[.!?]*[)*\"'”’]*$)", re.IGNORECASE)
 _START_TAGS = re.compile(rf"^(\s*){_TAGS}\s*", re.IGNORECASE)
 _TRAILING_PUNCT = re.compile(r"[.!?]+[)*\"'”’]*$")
-# One or more citations between a full stop and the next sentence (or the end of the line).
+# Citations a model wrote after a sentence's full stop, up to the next sentence or the end of the
+# line. They are moved before the stop: left there, a path (lower case) hides the sentence's end,
+# so several sentences share one tag, and a `[n]` counts for the next sentence.
 _AFTER_STOP = re.compile(
     r"(?P<stop>[.!?][)*\"'”’]*)"
     rf"(?P<cited>(?:[ \t]+[`(]?"
     rf"(?:{CITATION.pattern}|{NOTE_CITATION.pattern}|{REFS.pattern})[`)]?,?)+)"
-    r"(?=\s|$)"
+    r"(?=\s*$|\s+[A-Z0-9\"'(\[])"  # as _SENTENCE_END
 )
 _SECTION_ORIGIN = {"flow": "summary", "code": "code"}
 
@@ -45,13 +47,6 @@ def fence_of(line: str) -> str:
     """The marker of a code fence line (``` or ~~~), "" for any other line."""
     m = _FENCE.match(line)
     return m[1] if m else ""
-
-
-def citations_in_sentences(answer: str) -> str:
-    """The answer with the citations a model wrote after a sentence's full stop moved before it.
-    Left there, a path (lower case) hides the sentence's end, so the whole answer would count as
-    one sentence with one tag, and a `[n]` would count for the next sentence."""
-    return _AFTER_STOP.sub(r"\g<cited>\g<stop>", answer)
 
 
 def _source_origin(source: Source) -> str:
@@ -119,6 +114,7 @@ def _pieces(line: str) -> list[tuple[str, str]]:
 
 def _tag_line(line: str, by_ref: dict[int, Source], notes: set[int], counts: Counter) -> str:
     listed = bool(_LIST_MARKER.match(line))
+    line = _AFTER_STOP.sub(r"\g<cited>\g<stop>", line)
     out = [_tag(piece, by_ref, notes, counts, listed) + gap for piece, gap in _pieces(line)]
     return "".join(out).replace(_DOT, ".")
 
@@ -174,7 +170,8 @@ def tagged_sentences(answer: str) -> list[tuple[str, list[str], list[str]]]:
 
 def tag_origins(answer: str, sources: list[Source]) -> tuple[str, dict[str, int]]:
     """The answer with one tag per sentence, and how many sentences carry each origin. A
-    `note#N` counts only when a human source cites it; the References section is untouched."""
+    `note#N` counts only when a human source cites it; the References section is untouched.
+    Citations after a sentence's full stop are moved before it."""
     by_ref = {s.ref: s for s in sources}
     notes = {
         int(m[1])

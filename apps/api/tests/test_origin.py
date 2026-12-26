@@ -3,7 +3,7 @@ import pytest
 from enigram.domain.answer import Source
 from enigram.domain.claims import split_claims
 from enigram.domain.normalize import normalize_answer
-from enigram.domain.origin import citations_in_sentences, tag_origins, tagged_sentences
+from enigram.domain.origin import tag_origins, tagged_sentences
 
 CODE = "src/a.ts:1-2@abc1234567"
 DOC = Source(1, "Handbook", "Intro", "3", "Handbook | Intro | p.3 | #1", origin="document")
@@ -167,25 +167,31 @@ def test_only_a_references_heading_ends_the_body(heading):
     )
 
 
-def test_citations_after_the_full_stop_move_into_their_sentence():
+def test_citations_after_the_full_stop_count_for_their_own_sentence():
     path = "src/app/(main)/[id]/a.ts:1-2@abc1234567"
     answer = (
         f"The guard runs first. {path} {CODE} Nobody checks the second one. "
-        f"Admins pass! `{CODE}` The rule is written down. [1], note#7\n- It ends here. ({CODE})"
+        f"Admins pass here! `{CODE}` The rule is written down. [1], note#7\n"
+        f"- It ends here. ({CODE})"
     )
 
-    moved = citations_in_sentences(answer)
+    tagged, counts = tag_origins(answer, [DOC, NOTE])
 
-    assert moved == (
-        f"The guard runs first {path} {CODE}. Nobody checks the second one. "
-        f"Admins pass `{CODE}`! The rule is written down [1], note#7.\n- It ends here ({CODE})."
+    assert tagged == (
+        f"The guard runs first {path} {CODE} [code]. "
+        "Nobody checks the second one [unsupported]. "
+        f"Admins pass here `{CODE}` [code]! "
+        "The rule is written down [1], note#7 [document][human].\n"
+        f"- It ends here ({CODE}) [code]."
     )
-    assert citations_in_sentences(moved) == moved
-    # Unmoved, the first three sentences are one, and the unsupported one is hidden in it.
-    assert "unsupported" not in tag_origins(answer, [DOC, NOTE])[1]
-    assert tag_origins(moved, [DOC, NOTE])[1]["unsupported"] == 1
+    assert counts == {"code": 3, "human": 1, "document": 1, "unsupported": 1}
+    assert tag_origins(tagged, [DOC, NOTE]) == (tagged, counts)
 
 
-@pytest.mark.parametrize("text", ["No stop src/a.ts:1-2@abc1234567 here.", "Plain. Text.", ""])
-def test_other_text_stays_as_it_is(text):
-    assert citations_in_sentences(text) == text
+def test_a_citation_that_opens_the_next_sentence_stays_there():
+    answer = f"Nothing is checked before that. {CODE} runs the guard."
+
+    assert (
+        tag_origins(answer, [])[0]
+        == f"Nothing is checked before that. {CODE} runs the guard [code]."
+    )

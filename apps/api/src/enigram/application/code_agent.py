@@ -68,7 +68,7 @@ from enigram.domain.budget import BudgetExceeded
 from enigram.domain.citations import check_citations
 from enigram.domain.code import CodeCitation, CodeSymbol, parse_code_citations
 from enigram.domain.errors import EnigramError, NotFound, RepoNotIndexed
-from enigram.domain.origin import REFS, citations_in_sentences
+from enigram.domain.origin import REFS
 from enigram.domain.secrets import redact
 
 log = logging.getLogger(__name__)
@@ -994,7 +994,7 @@ async def _repair_citations(
         log.warning("[agent] citation repair failed: %s", e)
         return None, {"action": "kept", "error": str(e)}
     record: dict[str, Any] = {"tokens_in": again.tokens_in, "tokens_out": again.tokens_out}
-    text, invalid = await _checked(tools, citations_in_sentences(again.text), shown)
+    text, invalid = await _checked(tools, again.text, shown)
     if again.finish_reason == "length" or NO_ANSWER_MARKER in text or not _has_citation(text):
         return None, {"action": "kept", "reason": "no usable citation", "invalid": invalid} | record
     record = {"action": "repaired", "answer": reply.text, "invalid": invalid} | record
