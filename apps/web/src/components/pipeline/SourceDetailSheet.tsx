@@ -22,6 +22,7 @@ import {
   nameOf,
   repoLabel,
   repoSummary,
+  syncFailure,
   type FileSource,
   type RepoSource,
   type Source,
@@ -103,6 +104,7 @@ function RepoDetail({
   const [queuing, setQueuing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { stat, job, finished } = source
+  const failure = syncFailure(source)
 
   async function reindex() {
     setQueuing(true)
@@ -128,15 +130,13 @@ function RepoDetail({
           <SyncProgress job={job} />
         </section>
       )}
-      {!job && finished && (
-        <p
-          className={
-            finished.status === 'done' ? 'm-0 text-sm text-success' : 'm-0 text-sm text-destructive'
-          }
-        >
-          {finished.status === 'done'
-            ? `Synced: ${repoSummary(finished.result)}`
-            : (finished.error ?? `Sync ${finished.status}`)}
+      {!job && finished?.status === 'done' && (
+        <p className="m-0 text-sm text-success">Synced: {repoSummary(finished.result)}</p>
+      )}
+      {failure && (
+        <p className="m-0 text-sm [overflow-wrap:anywhere]">
+          <span className="text-destructive">{failure.error ?? `Sync ${failure.status}`}</span>
+          {failure.fix && <span className="block text-muted-foreground">{failure.fix}</span>}
         </p>
       )}
 

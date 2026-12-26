@@ -68,8 +68,9 @@ class FakeJobStore:
         """The pause of a job that waits for its next attempt is over."""
         self._set(job_id, run_after=datetime.now(UTC))
 
-    async def finish(self, job_id, status, result=None, error=None):
-        self._set(job_id, status=status, result=result, error=error, finished_at=datetime.now(UTC))
+    async def finish(self, job_id, status, result=None, error=None, fix=None):
+        ended = {"result": result, "error": error, "fix": fix, "finished_at": datetime.now(UTC)}
+        self._set(job_id, status=status, **ended)
 
     async def set_progress(self, job_id, progress):
         self._set(job_id, progress=progress)
@@ -970,6 +971,16 @@ async def test_a_lasting_failure_is_not_tried_again(cfg, store, deps, monkeypatc
     waits, done = await _run_until_finished(cfg, store, deps, job.id)
 
     assert (waits, done.status, done.attempts) == ([], "failed", 1)
+    assert done.fix is None
+
+
+async def test_a_failed_job_says_what_to_do(cfg, store, deps, monkeypatch):
+    _failing(monkeypatch, EnigramError("Remote branch v9 not found", fix="Check the branch name."))
+    job = await store.enqueue("index_repo", {"url": "https://github.com/org/app"})
+
+    _, done = await _run_until_finished(cfg, store, deps, job.id)
+
+    assert done.fix == "Check the branch name."
 
 
 @pytest.mark.parametrize(("unfinished", "attempts"), [(["a"], 3), ([], 1)])

@@ -23,6 +23,7 @@ export interface Job {
   finished_at: string | null
   progress?: JobProgress | null // a running repository job's stage (Pipeline page)
   attempts?: number // how often it was started
+  fix?: string | null // failed: what to do about it
   run_after?: string | null // queued again after a failure (`error`): not before this
 }
 
@@ -877,6 +878,7 @@ export interface IndexRun {
   symbols_changed: number | null
   staleness: Record<string, number> | null
   error: string | null
+  fix?: string | null // failed: what to do about it
 }
 
 export interface RepoStat {

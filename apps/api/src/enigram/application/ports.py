@@ -106,6 +106,7 @@ class JobRepository(Protocol):
         status: str,
         result: dict[str, Any] | None = None,
         error: str | None = None,
+        fix: str | None = None,
     ) -> None: ...
 
     async def retry_later(
@@ -907,7 +908,7 @@ class DashboardStats(Protocol):
 
     async def index_jobs(self, url: str, ref: str | None, limit: int) -> list[dict[str, Any]]:
         """The repository's index_repo jobs, newest first: {"id", "status", "trigger",
-        "created_at", "started_at", "finished_at", "error", "result"} (result as stored)."""
+        "created_at", "started_at", "finished_at", "error", "fix", "result"} (result as stored)."""
         ...
 
     async def entrypoint_reviews(self) -> dict[str, int]:

@@ -1,10 +1,19 @@
-import { ChevronRight, FileText, GitBranch } from 'lucide-react'
+import { ChevronRight, FileText, GitBranch, RefreshCw } from 'lucide-react'
 import { formatAgo } from '../../format'
 import StatusBadge from '@/components/StatusBadge'
 import { UPDATES_LABEL } from '@/components/RepoState'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import SyncProgress from './SyncProgress'
-import { isActive, nameOf, repoLabel, repoSummary, type Source } from './sources'
+import {
+  isActive,
+  nameOf,
+  repoLabel,
+  repoSummary,
+  syncFailure,
+  type RepoSource,
+  type Source,
+} from './sources'
 
 const number = (n: number) => n.toLocaleString('en-US')
 
@@ -29,9 +38,8 @@ export function SourcePill({ source }: { source: Source }) {
         {source.job.status === 'queued' ? 'Queued' : 'Syncing'}
       </StatusBadge>
     )
-  const ended = source.finished?.status
-  if (ended === 'failed' || ended === 'budget_exceeded')
-    return <StatusBadge status={ended}>Sync failed</StatusBadge>
+  const failure = syncFailure(source)
+  if (failure) return <StatusBadge status={failure.status}>Sync failed</StatusBadge>
   if (source.stat)
     return (
       <StatusBadge status={source.stat.remote.status}>
@@ -67,16 +75,20 @@ function meta(source: Source): string {
 export default function SourceRow({
   source,
   onOpen,
+  onSyncAgain,
 }: {
   source: Source
   onOpen: (key: string) => void
+  onSyncAgain?: (source: RepoSource) => void // maintainers
 }) {
   const Icon = source.kind === 'repo' ? GitBranch : FileText
   const active = isActive(source)
-  const error =
-    source.kind === 'file'
-      ? source.doc.status === 'failed' && source.doc.error
-      : !source.job && source.finished?.error
+  const failure =
+    source.kind === 'repo'
+      ? syncFailure(source)
+      : source.doc.status === 'failed'
+        ? { error: source.doc.error, fix: null }
+        : null
   const synced =
     source.kind === 'repo' && !source.job && source.finished?.status === 'done'
       ? repoSummary(source.finished.result)
@@ -120,9 +132,6 @@ export default function SourceRow({
               <span className="absolute inset-y-0 w-2/5 animate-indeterminate rounded-full bg-info/70 motion-reduce:animate-none" />
             </span>
           )}
-          {error && (
-            <span className="mt-1 block text-[13px] break-words text-destructive">{error}</span>
-          )}
           {synced && (
             <span className="mt-1 block text-[13px] text-success duration-500 animate-in fade-in">
               Synced: {synced}
@@ -134,6 +143,25 @@ export default function SourceRow({
           className="mt-2 size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
         />
       </button>
+      {failure && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pr-4 pb-3 pl-15 text-[13px]">
+          <p className="m-0 min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <span className="text-destructive">{failure.error ?? 'Failed without a message'}</span>
+            {failure.fix && <span className="block text-muted-foreground">{failure.fix}</span>}
+          </p>
+          {source.kind === 'repo' && onSyncAgain && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              aria-label={`Sync ${nameOf(source)} again`}
+              onClick={() => onSyncAgain(source)}
+            >
+              <RefreshCw aria-hidden /> Sync again
+            </Button>
+          )}
+        </div>
+      )}
     </li>
   )
 }

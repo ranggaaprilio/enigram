@@ -115,6 +115,12 @@ async def test_a_job_that_stops_the_worker_three_times_is_not_queued_again(store
     assert stopped.error == "The worker stopped while running this job, 3 starts in all"
 
 
+async def test_a_failed_job_keeps_what_to_do(store):
+    job = await store.enqueue("index", {"book": "a"})
+    await store.finish(job.id, "failed", error="401", fix="Check the key.")
+    assert (await store.get_job(job.id)).fix == "Check the key."
+
+
 async def test_set_progress_round_trip(store):
     job = await store.enqueue("index_repo", {"url": "https://github.com/org/h"})
     assert job.progress is None

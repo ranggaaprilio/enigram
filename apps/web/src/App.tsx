@@ -20,6 +20,7 @@ import Loading from './components/Loading'
 import SignIn from './components/SignIn'
 import { Separator } from './components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from './components/ui/sidebar'
+import { JobWatchProvider } from './jobs'
 import { WORKSPACE_NAME } from './workspace'
 
 // One chunk per page, loaded when it is first opened.
@@ -216,41 +217,43 @@ function WorkspaceShell({ home }: { home: string }) {
                 No workspace “{workspace}”. <Link to={`/w/${home}/dashboard`}>Open {home}</Link>
               </Empty>
             ) : (
-              <RetryPage value={() => setAttempt((n) => n + 1)}>
-                <ErrorBoundary resetKey={pathname + search}>
-                  <Suspense fallback={<Loading />}>
-                    {/* Keyed: a switch remounts every page, so none keeps the old workspace's data; so does Retry. */}
-                    <Routes key={`${workspace} ${attempt}`}>
-                      <Route index element={<Navigate to="dashboard" replace />} />
-                      <Route path="pipeline" element={<Pipeline />} />
-                      <Route path="pipeline/repos/:id" element={<RepoDetail />} />
-                      {/* Before 2026-11-22 the Pipeline page was Documents. */}
-                      <Route path="documents" element={<Moved to="pipeline" />} />
-                      <Route path="documents/repos/:id" element={<RepoMoved />} />
-                      {/* The Ask page became the Auto agent of Chat (2026-11-08). */}
-                      <Route path="ask" element={<Moved to="chat" />} />
-                      <Route path="chat/:id?" element={<Chat />} />
-                      <Route path="knowledge" element={<Knowledge />} />
-                      {/* Before item 5 A2: Code and Annotations were pages of their own. */}
-                      <Route path="code" element={<Moved to="knowledge" />} />
-                      <Route path="annotations" element={<Moved to="knowledge" tab="notes" />} />
-                      <Route path="review" element={<Review />} />
-                      <Route path="weak-answers" element={<WeakAnswers />} />
-                      <Route path="trace" element={<TraceList />} />
-                      <Route path="trace/:id" element={<TraceDetail />} />
-                      <Route path="graph" element={<Graph />} />
-                      <Route path="dashboard" element={<Dashboard />} />
-                      {/* Before 2026-11-12 a repository's page was under the Dashboard. */}
-                      <Route path="dashboard/repos/:id" element={<RepoMoved />} />
-                      <Route path="memory" element={<Memory />} />
-                      <Route path="members" element={<Members />} />
-                      <Route path="agents" element={<Agents />} />
-                      <Route path="setup" element={<Setup />} />
-                      <Route path="*" element={<Empty>Not found.</Empty>} />
-                    </Routes>
-                  </Suspense>
-                </ErrorBoundary>
-              </RetryPage>
+              <JobWatchProvider key={workspace} page={segment}>
+                <RetryPage value={() => setAttempt((n) => n + 1)}>
+                  <ErrorBoundary resetKey={pathname + search}>
+                    <Suspense fallback={<Loading />}>
+                      {/* Keyed: a switch remounts every page, so none keeps the old workspace's data; so does Retry. */}
+                      <Routes key={`${workspace} ${attempt}`}>
+                        <Route index element={<Navigate to="dashboard" replace />} />
+                        <Route path="pipeline" element={<Pipeline />} />
+                        <Route path="pipeline/repos/:id" element={<RepoDetail />} />
+                        {/* Before 2026-11-22 the Pipeline page was Documents. */}
+                        <Route path="documents" element={<Moved to="pipeline" />} />
+                        <Route path="documents/repos/:id" element={<RepoMoved />} />
+                        {/* The Ask page became the Auto agent of Chat (2026-11-08). */}
+                        <Route path="ask" element={<Moved to="chat" />} />
+                        <Route path="chat/:id?" element={<Chat />} />
+                        <Route path="knowledge" element={<Knowledge />} />
+                        {/* Before item 5 A2: Code and Annotations were pages of their own. */}
+                        <Route path="code" element={<Moved to="knowledge" />} />
+                        <Route path="annotations" element={<Moved to="knowledge" tab="notes" />} />
+                        <Route path="review" element={<Review />} />
+                        <Route path="weak-answers" element={<WeakAnswers />} />
+                        <Route path="trace" element={<TraceList />} />
+                        <Route path="trace/:id" element={<TraceDetail />} />
+                        <Route path="graph" element={<Graph />} />
+                        <Route path="dashboard" element={<Dashboard />} />
+                        {/* Before 2026-11-12 a repository's page was under the Dashboard. */}
+                        <Route path="dashboard/repos/:id" element={<RepoMoved />} />
+                        <Route path="memory" element={<Memory />} />
+                        <Route path="members" element={<Members />} />
+                        <Route path="agents" element={<Agents />} />
+                        <Route path="setup" element={<Setup />} />
+                        <Route path="*" element={<Empty>Not found.</Empty>} />
+                      </Routes>
+                    </Suspense>
+                  </ErrorBoundary>
+                </RetryPage>
+              </JobWatchProvider>
             )}
           </div>
         </SidebarInset>

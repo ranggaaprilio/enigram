@@ -28,3 +28,4 @@ class Job:
     attempts: int = 0  # how often it was started
     # Waiting for its next try: not before this, and `error` says what went wrong.
     run_after: datetime | None = None
+    fix: str | None = None  # failed: one sentence on what to do (domain.errors.fix_for)

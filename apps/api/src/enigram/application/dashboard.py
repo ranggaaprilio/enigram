@@ -162,6 +162,7 @@ def index_run(job: dict[str, Any]) -> dict[str, Any]:
         "symbols_changed": code.get("symbols_changed"),
         "staleness": code.get("staleness"),
         "error": job["error"],
+        "fix": job["fix"],
     }
 
 

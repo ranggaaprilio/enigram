@@ -383,6 +383,41 @@ describe('Pipeline', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1 in progress')
   })
 
+  it('shows after a reload why the last sync failed, and syncs again', async () => {
+    const last_run = {
+      job_id: 40,
+      status: 'failed',
+      trigger: 'manual',
+      created_at: '2026-11-01T10:00:00Z',
+      finished_at: '2026-11-01T10:01:00Z',
+      secs: 60,
+      commit_sha: null,
+      commit_at: null,
+      tokens: null,
+      files_changed: null,
+      symbols_changed: null,
+      staleness: null,
+      error: 'git clone failed: Remote branch v9 not found',
+      fix: 'Check the branch or tag name.',
+    }
+    const fetch = routes({
+      'GET /api/stats/repos': { body: [{ ...REPO, ref: 'v9', last_run }] },
+      'POST /api/repos': { status: 202, body: { repo: URL, job: repoJob() } },
+    })
+    page()
+
+    expect(await screen.findByText('Sync failed')).toBeInTheDocument()
+    expect(screen.getByText('git clone failed: Remote branch v9 not found')).toBeInTheDocument()
+    expect(screen.getByText('Check the branch or tag name.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sync org-handbook again' }))
+
+    const call = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ url: URL, ref: 'v9' })
+    expect(await screen.findByRole('list', { name: 'Sync stages' })).toBeInTheDocument()
+    expect(screen.queryByText('Check the branch or tag name.')).toBeNull()
+  })
+
   it('says why a sync waits and when it is tried again', async () => {
     routes({
       'GET /api/stats/repos': { body: [REPO] },
@@ -400,7 +435,9 @@ describe('Pipeline', () => {
     page()
 
     expect(
-      await screen.findByText(/^Try 1 failed, next at .+: git clone failed: Could not resolve host$/),
+      await screen.findByText(
+        /^Try 1 failed, next at .+: git clone failed: Could not resolve host$/,
+      ),
     ).toBeInTheDocument()
     expect(screen.queryByText('Waiting for the worker')).toBeNull()
   })

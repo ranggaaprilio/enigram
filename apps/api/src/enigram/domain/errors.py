@@ -98,23 +98,47 @@ def temporary_status(status: object) -> bool:
     return isinstance(status, int) and (status in (408, 429) or 500 <= status <= 599)
 
 
+def _statuses(error: BaseException) -> tuple[object, ...]:
+    """The HTTP statuses an SDK's error carries, under the names the SDKs use."""
+    response = getattr(error, "response", None)  # botocore's ClientError: a dict
+    meta = response.get("ResponseMetadata", {}) if isinstance(response, dict) else {}
+    return (
+        getattr(error, "status_code", None),
+        getattr(error, "http_status", None),
+        meta.get("HTTPStatusCode"),
+    )
+
+
 def is_temporary(error: BaseException | None) -> bool:
     """`error` or one it was raised from is a timeout, a lost connection, a 429 or a 5xx, or was
     marked `temporary` where it was raised. Anything else would fail the same way again."""
     while error is not None:
-        response = getattr(error, "response", None)  # botocore's ClientError: a dict
-        meta = response.get("ResponseMetadata", {}) if isinstance(response, dict) else {}
-        statuses = (
-            getattr(error, "status_code", None),
-            getattr(error, "http_status", None),
-            meta.get("HTTPStatusCode"),
-        )
         if (
             getattr(error, "temporary", False)
             or isinstance(error, TimeoutError | ConnectionError)
-            or any(temporary_status(s) for s in statuses)
+            or any(temporary_status(s) for s in _statuses(error))
             or any(c.__name__ in _TEMPORARY_ERRORS for c in type(error).__mro__)
         ):
             return True
         error = error.__cause__
     return False
+
+
+FIX_TEMPORARY = "The network or a service did not answer. Sync again later."
+FIX_REFUSED = "The server's key for that service was refused: an admin checks it."
+FIX_NO_STORAGE_KEY = "The server has no keys for its file storage: an admin sets them."
+
+
+def fix_for(error: BaseException) -> str | None:
+    """One sentence on what to do about a job that failed with `error`: what the code that
+    raised it says, else what kind of failure it was; None when neither is known."""
+    link: BaseException | None = error
+    while link is not None:
+        if fix := getattr(link, "fix", None):
+            return str(fix)
+        if type(link).__name__ == "NoCredentialsError":  # botocore
+            return FIX_NO_STORAGE_KEY
+        if any(s in (401, 403) for s in _statuses(link)):
+            return FIX_REFUSED
+        link = link.__cause__
+    return FIX_TEMPORARY if is_temporary(error) else None

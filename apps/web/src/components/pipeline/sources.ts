@@ -79,10 +79,17 @@ export const nameOf = (s: Source) => (s.kind === 'repo' ? s.name : (s.doc.title 
 export const isActive = (s: Source) =>
   s.kind === 'repo' ? s.job !== null : ACTIVE_DOC.includes(s.doc.status)
 
+// Why a repository's last sync failed: the one this page saw end, else its last run.
+export function syncFailure(s: RepoSource): Pick<Job, 'status' | 'error' | 'fix'> | null {
+  const ended = s.finished ?? s.stat?.last_run
+  if (s.job || !ended) return null
+  const { status, error, fix } = ended
+  return status === 'failed' || status === 'budget_exceeded' ? { status, error, fix } : null
+}
+
 export function isFailed(s: Source): boolean {
   if (s.kind === 'file') return s.doc.status === 'failed' || s.doc.status === 'budget_exceeded'
-  if (s.job) return false
-  return s.finished?.status === 'failed' || s.finished?.status === 'budget_exceeded'
+  return syncFailure(s) !== null
 }
 
 // Working first, then what failed, then the rest by name.

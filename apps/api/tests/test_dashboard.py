@@ -93,6 +93,7 @@ def _job(**kw):
         "started_at": started,
         "finished_at": started + timedelta(seconds=3.5),
         "error": None,
+        "fix": None,
         "result": {
             "trigger": "manual",
             "code": {
