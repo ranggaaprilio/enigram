@@ -174,8 +174,14 @@ async def _target_fields(
     if target_kind == "symbol":
         if repo_id is None or graph is None:
             raise EnigramError("A symbol annotation needs the repository id")
-        if await graph.get_repo_by_id(repo_id) is None:
+        repo = await graph.get_repo_by_id(repo_id)
+        if repo is None:
             raise NotFound(f"No repository {repo_id}")
+        if repo["snapshot"]:
+            raise EnigramError(
+                f"Repository {repo_id} is a snapshot ({repo['ref']}); a snapshot has no notes",
+                fix="Put the note on the repository itself.",
+            )
         symbol = await resolve_symbol(graph, repo_id, target_ref.strip())
         (target_hash, deps_hash), summary = await asyncio.gather(
             hashes_for(graph, repo_id, symbol, scope), _summary_fields(graph, repo_id, symbol.id)

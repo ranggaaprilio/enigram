@@ -184,6 +184,7 @@ class FakeCodeGraph:
                 "id": 1,
                 "url": "https://github.com/org/app",
                 "ref": None,
+                "snapshot": False,
                 "indexed_sha": SHA,
                 "indexed_at": self.now,
                 "report": graph.report,
@@ -194,7 +195,7 @@ class FakeCodeGraph:
     async def ensure_schema(self):
         pass
 
-    async def replace_repo(self, url, ref, commit_sha, files, graph):
+    async def replace_repo(self, url, ref, commit_sha, files, graph, *, snapshot=False):
         repo_id = next(
             (i for i, r in self.repos.items() if (r["url"], r["ref"]) == (url, ref)),
             len(self.repos) + 1,
@@ -203,6 +204,7 @@ class FakeCodeGraph:
             "id": repo_id,
             "url": url,
             "ref": ref,
+            "snapshot": snapshot,
             "indexed_sha": commit_sha,
             "indexed_at": self.now,
             "report": graph.report,
@@ -225,16 +227,15 @@ class FakeCodeGraph:
         self.repos[repo_id]["report"] = report
 
     def _repo_row(self, r):
-        return {**r, "webhook": r["id"] in self.secrets}
+        return {"snapshot": False, **r, "webhook": r["id"] in self.secrets}
 
-    async def get_repo(self, url, ref):
-        return next(
-            (self._repo_row(r) for r in self.repos.values() if (r["url"], r["ref"]) == (url, ref)),
-            None,
-        )
+    async def get_repo(self, url, ref, *, snapshots=False):
+        rows = await self.list_repos(snapshots=snapshots)
+        return next((r for r in rows if (r["url"], r["ref"]) == (url, ref)), None)
 
-    async def list_repos(self):
-        return [self._repo_row(r) for r in self.repos.values()]
+    async def list_repos(self, *, snapshots=False):
+        rows = [self._repo_row(r) for r in self.repos.values()]
+        return [r for r in rows if snapshots or not r["snapshot"]]
 
     def _symbols(self, repo_id) -> dict[str, CodeSymbol]:
         return {s.id: s for s in self.graphs[repo_id].symbols}

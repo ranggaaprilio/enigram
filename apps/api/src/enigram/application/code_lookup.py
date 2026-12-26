@@ -9,6 +9,7 @@ from typing import Any
 
 from enigram.application.annotations import resolve_symbol
 from enigram.application.code_browse import matching_entrypoints, symbol_view
+from enigram.application.code_changes import symbol_changes
 from enigram.application.ports import AnnotationRepository, CodeGraphRepository
 from enigram.domain.annotation import ACTIVE_STATUSES
 from enigram.domain.code import (
@@ -128,6 +129,29 @@ class GraphMatches:
     matches: list[GraphMatch]  # by file and line
     total: int
     truncated: bool  # more matches than returned
+
+
+@dataclass
+class RefChange:
+    symbol: str
+    kind: str
+    change: str  # added | removed | changed
+    location: str  # in the new index; of a removed symbol, in the old one
+    routes: list[str]  # the entry points that start in it
+
+
+@dataclass
+class RefDiff:
+    repo: str
+    from_ref: str | None
+    from_sha: str
+    to_ref: str | None
+    to_sha: str
+    changes: list[RefChange]  # by symbol id, so by file
+    added: int
+    removed: int
+    changed: int
+    truncated: bool  # more changes than returned
 
 
 def _clip(text: str, limit: int = TEXT_MAX_CHARS) -> str:
@@ -346,3 +370,41 @@ async def query_graph(
         )
     kept = _fit(rows[:QUERY_ROWS_MAX])
     return GraphMatches(kept, total, len(kept) < total)
+
+
+async def compare_indexes(
+    graph: CodeGraphRepository, old: dict[str, Any], new: dict[str, Any], file: str | None = None
+) -> RefDiff:
+    """The symbols whose code differs between two indexes of a repository, by body hash: a
+    symbol that only moved within its file is not a change, one in a renamed file is removed and
+    added. `file` keeps the paths that contain it."""
+    before = {s.id: s for s in await graph.symbols_in_repo(old["id"])}
+    after = {s.id: s for s in await graph.symbols_in_repo(new["id"])}
+    routes: dict[str, set[str]] = {}
+    for r in (old, new):
+        for entry, symbol in await graph.entrypoints(r["id"]):
+            routes.setdefault(symbol.id, set()).add(entry.route)
+    counts = {"added": 0, "removed": 0, "changed": 0}
+    rows = []
+    hashes = {i: s.body_hash for i, s in before.items()}
+    for i, was, now in symbol_changes(hashes, list(after.values())):
+        symbol, sha = (
+            (before[i], old["indexed_sha"]) if now is None else (after[i], new["indexed_sha"])
+        )
+        if file and file.lower() not in symbol.file.lower():
+            continue
+        change = "added" if was is None else "removed" if now is None else "changed"
+        counts[change] += 1
+        location = code_citation(symbol, sha)
+        rows.append(RefChange(i, symbol.kind, change, location, sorted(routes.get(i, ()))))
+    kept = _fit(rows)
+    return RefDiff(
+        repo=new["url"],
+        from_ref=old["ref"],
+        from_sha=old["indexed_sha"],
+        to_ref=new["ref"],
+        to_sha=new["indexed_sha"],
+        changes=kept,
+        **counts,
+        truncated=len(kept) < len(rows),
+    )

@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from code_fakes import FakeCodeGraph
 from local_blob_store import books_dir
 from manifest_files import file_state, load_manifest, save_manifest
 
@@ -153,7 +154,7 @@ def fake_sync(cfg, deps, monkeypatch):
     fake = FakeSync()
 
     async def fake_index_code(
-        cfg, deps, graph, root, url, ref, *, limit=None, notes=None, decider=None, schema=None
+        cfg, deps, graph, root, url, ref, *, limit=None, notes=None, decider=None, schema=None, **kw
     ):
         fake.code.append((graph, url, ref, limit, (root / "tsconfig.json").exists()))
         fake.schema.append({n: p.read_text() for n, p in (schema or {}).items()})
@@ -262,7 +263,7 @@ async def test_index_repo_markdown_only_skips_the_code_graph(cfg, deps, fake_syn
 
 async def test_index_repo_typescript_only_indexes_code(cfg, deps, fake_sync):
     fake_sync.tree = {"tsconfig.json": "{}", "src/main.ts": "bootstrap();"}
-    graph = object()
+    graph = FakeCodeGraph()
 
     result = await repos.index_repo(
         cfg, deps, URL, "eval-v1", graph=graph, limit=2, state=file_state(cfg)
@@ -288,7 +289,7 @@ async def test_index_repo_passes_the_workspace_schema_files_to_the_code_index(
         (tmp_path / name).write_text(text)
         await blobs.put(name, tmp_path / name)
 
-    await repos.index_repo(cfg, deps, URL, graph=object(), state=file_state(cfg))
+    await repos.index_repo(cfg, deps, URL, graph=FakeCodeGraph(), state=file_state(cfg))
 
     assert fake_sync.schema == [{"db.sql": "CREATE TABLE t (id INT);"}]
 
@@ -296,7 +297,7 @@ async def test_index_repo_passes_the_workspace_schema_files_to_the_code_index(
 async def test_index_repo_indexes_markdown_and_code_from_one_clone(cfg, deps, fake_sync):
     fake_sync.tree = {"tsconfig.json": "{}", "README.md": "# Readme"}
 
-    result = await repos.index_repo(cfg, deps, URL, graph=object(), state=file_state(cfg))
+    result = await repos.index_repo(cfg, deps, URL, graph=FakeCodeGraph(), state=file_state(cfg))
 
     assert len(fake_sync.code) == 1 and result["code"]["symbols"] == 3
     assert result["indexed"] == ["org-handbook--README"]
@@ -306,8 +307,12 @@ async def test_index_repo_indexes_markdown_and_code_from_one_clone(cfg, deps, fa
     ("tree", "graph", "stages"),
     [
         ({"README.md": "# R"}, None, ["clone", "scan", "docs"]),
-        ({"tsconfig.json": "{}"}, object(), ["clone", "scan", "code"]),
-        ({"tsconfig.json": "{}", "README.md": "# R"}, object(), ["clone", "scan", "code", "docs"]),
+        ({"tsconfig.json": "{}"}, FakeCodeGraph(), ["clone", "scan", "code"]),
+        (
+            {"tsconfig.json": "{}", "README.md": "# R"},
+            FakeCodeGraph(),
+            ["clone", "scan", "code", "docs"],
+        ),
     ],
 )
 async def test_index_repo_reports_each_stage(cfg, deps, fake_sync, tree, graph, stages):
@@ -339,7 +344,7 @@ JS_TREE = {"package.json": "{}", "src/app.js": "x()", "README.md": "# Readme"}
 async def test_index_repo_javascript_needs_code_javascript(cfg, deps, fake_sync):
     fake_sync.tree = JS_TREE
 
-    result = await repos.index_repo(cfg, deps, URL, graph=object(), state=file_state(cfg))
+    result = await repos.index_repo(cfg, deps, URL, graph=FakeCodeGraph(), state=file_state(cfg))
 
     assert result["code"] == {"skipped": "no tsconfig.json in the repository"}
     assert fake_sync.code == []
@@ -349,7 +354,7 @@ async def test_index_repo_indexes_javascript_with_code_javascript(cfg, deps, fak
     cfg = dataclasses.replace(cfg, code_javascript=True)
     fake_sync.tree = JS_TREE
 
-    result = await repos.index_repo(cfg, deps, URL, graph=object(), state=file_state(cfg))
+    result = await repos.index_repo(cfg, deps, URL, graph=FakeCodeGraph(), state=file_state(cfg))
 
     assert len(fake_sync.code) == 1 and result["code"]["symbols"] == 3
     assert result["indexed"] == ["org-handbook--README"]

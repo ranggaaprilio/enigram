@@ -77,6 +77,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="summarise only the first N entry points (quick trial)",
     )
 
+    repo.add_argument(
+        "--snapshot",
+        action="store_true",
+        help="store only the code graph of --ref next to the indexed repository (no tokens)",
+    )
     fingerprint = sub.add_parser(
         "repo-fingerprint", help="print the digest of a repository's stored code graph"
     )
@@ -486,6 +491,7 @@ async def _repo(cfg: Config, args: argparse.Namespace) -> int:
             graph=graph,
             limit=args.limit,
             notes=notes,
+            snapshot=args.snapshot,
         )
     finally:
         await store.close()
@@ -511,7 +517,7 @@ async def _repo_fingerprint(cfg: Config, args: argparse.Namespace) -> int:
     store = await (deps := build_deps(cfg)).open_store()
     try:
         graph = await deps.new_code_graph(store)
-        repo = await graph.get_repo(args.url, args.ref)
+        repo = await graph.get_repo(args.url, args.ref, snapshots=True)
         if repo is None:
             name = args.url + (f" at {args.ref}" if args.ref else "")
             raise RepoNotIndexed(f"{name} is not indexed in workspace {cfg.workspace}")

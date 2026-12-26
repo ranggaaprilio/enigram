@@ -8,6 +8,7 @@ import pytest
 from code_fakes import SHA, agent_graph, fixture_graph
 
 from enigram.adapters.driven.postgres_code_graph import PostgresCodeGraph
+from enigram.adapters.driven.postgres_stats import PostgresStats
 from enigram.application.graph_fingerprint import graph_fingerprint
 from enigram.domain.code import IMPLEMENTATION_CALL, CodeEdge, CodeFile, FlowSummary
 from enigram.domain.errors import EnigramError
@@ -75,6 +76,25 @@ async def test_the_stored_graph_has_the_fingerprint_of_the_parsed_one(graph, poo
     moved = graph_fingerprint(await graph.stored_graph(repo_id))
     assert (moved.edges.count, moved.symbols) == (expected.edges.count, expected.symbols)
     assert moved.edges != expected.edges and moved.digest != expected.digest
+
+
+async def test_a_snapshot_is_listed_only_when_asked_and_leaves_the_repository_alone(graph, pool):
+    repo_id = await graph.replace_repo(URL, None, SHA, [], agent_graph())
+    before = graph_fingerprint(await graph.stored_graph(repo_id))
+    entries = (await PostgresStats(pool, graph.workspace).entrypoint_reviews())["entrypoints"]
+
+    old = await graph.replace_repo(URL, "v1", "b" * 40, [], fixture_graph(), snapshot=True)
+    await graph.replace_repo(URL, "v1", "c" * 40, [], fixture_graph(), snapshot=True)
+
+    assert graph_fingerprint(await graph.stored_graph(repo_id)) == before
+    assert [r["id"] for r in await graph.list_repos()] == [repo_id]
+    assert await graph.get_repo(URL, "v1") is None
+    found = await graph.get_repo(URL, "v1", snapshots=True)
+    assert (found["id"], found["snapshot"], found["indexed_sha"]) == (old, True, "c" * 40)
+    both = await graph.list_repos(snapshots=True)
+    assert [(r["id"], r["snapshot"]) for r in both] == [(repo_id, False), (old, True)]
+    stats = PostgresStats(pool, graph.workspace)
+    assert (await stats.entrypoint_reviews())["entrypoints"] == entries
 
 
 async def test_entrypoints_routes_and_symbol_lookups(graph):

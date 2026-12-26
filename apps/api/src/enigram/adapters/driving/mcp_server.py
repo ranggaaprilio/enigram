@@ -31,7 +31,9 @@ from enigram.application.code_lookup import (
     Flows,
     GraphMatches,
     GraphQuery,
+    RefDiff,
     SymbolMatches,
+    compare_indexes,
     find_callers,
     find_flows,
     find_symbols,
@@ -73,6 +75,7 @@ from enigram.domain.budget import BudgetExceeded, metered
 from enigram.domain.code import ENTRYPOINT_KINDS, LINK_KINDS, SYMBOL_KINDS
 from enigram.domain.errors import (
     EnigramError,
+    InvalidArgument,
     NotConfigured,
     NotFound,
     RepoNotIndexed,
@@ -633,11 +636,13 @@ def create_server(
             raise _refusal(e) from e
         return f"Deleted memory {memory_id}"
 
-    async def _repos(app: AppContext, repo: str | None) -> list[dict[str, Any]]:
+    async def _repos(
+        app: AppContext, repo: str | None, *, snapshots: bool = False
+    ) -> list[dict[str, Any]]:
         """The indexed repositories, or those with URL `repo` (every ref)."""
         if app.code_graph is None:
             raise _refusal(NotConfigured("This needs Postgres and an indexed repository"))
-        repos = await app.code_graph.list_repos()
+        repos = await app.code_graph.list_repos(snapshots=snapshots)
         if repo is None:
             return repos
         picked = [r for r in repos if r["url"] == repo]
@@ -709,7 +714,7 @@ def create_server(
         )
 
     async def _repos_at(app: AppContext, repo: str | None, ref: str | None) -> list[dict[str, Any]]:
-        repos = await _repos(app, repo)
+        repos = await _repos(app, repo, snapshots=ref is not None)
         if ref is None:
             return repos
         picked = [r for r in repos if r["ref"] == ref]
@@ -728,7 +733,7 @@ def create_server(
             str | None, Field(description="Only this repository URL (default: all).")
         ] = None,
         ref: Annotated[
-            str | None, Field(description="Only this indexed ref, when a URL has several.")
+            str | None, Field(description="Only this indexed branch or tag, or a snapshot of one.")
         ] = None,
         workspace: Annotated[
             str | None,
@@ -756,7 +761,7 @@ def create_server(
             str | None, Field(description="Only this repository URL (default: all).")
         ] = None,
         ref: Annotated[
-            str | None, Field(description="Only this indexed ref, when a URL has several.")
+            str | None, Field(description="Only this indexed branch or tag, or a snapshot of one.")
         ] = None,
         workspace: Annotated[
             str | None,
@@ -784,7 +789,7 @@ def create_server(
             str | None, Field(description="Only this repository URL (default: all).")
         ] = None,
         ref: Annotated[
-            str | None, Field(description="Only this indexed ref, when a URL has several.")
+            str | None, Field(description="Only this indexed branch or tag, or a snapshot of one.")
         ] = None,
         workspace: Annotated[
             str | None,
@@ -855,7 +860,7 @@ def create_server(
             str | None, Field(description="Only this repository URL (default: all).")
         ] = None,
         ref: Annotated[
-            str | None, Field(description="Only this indexed ref, when a URL has several.")
+            str | None, Field(description="Only this indexed branch or tag, or a snapshot of one.")
         ] = None,
         workspace: Annotated[
             str | None,
@@ -886,6 +891,52 @@ def create_server(
             return await query_code_graph(app.code_graph, notes, repos, query)
         except EnigramError as e:
             raise _refusal(e) from e
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def compare_refs(
+        from_ref: Annotated[
+            str, Field(description="The older side: a snapshot, or an indexed branch or tag.")
+        ],
+        ctx: Context[AppContext],
+        to_ref: Annotated[
+            str | None,
+            Field(description="The newer side (default: the repository as indexed now)."),
+        ] = None,
+        file: Annotated[
+            str | None, Field(description="Only files whose path contains this.")
+        ] = None,
+        repo: Annotated[
+            str | None, Field(description="The repository URL (needed when several).")
+        ] = None,
+        workspace: Annotated[
+            str | None,
+            Field(description="The workspace (see list_workspaces); default: the connection's."),
+        ] = None,
+    ) -> RefDiff:
+        """Which functions, classes, tables and routes were added, removed or changed between two
+        indexed refs of a repository, such as a release tag and the current code. Each has its
+        `file:start-end@sha`; read the code there for what the change is."""
+        app = await _open(ctx, workspace, "viewer")
+        sides = []
+        for ref in (from_ref, to_ref):
+            found = await _repos_at(app, repo, ref)
+            if len(found) != 1:
+                names = ", ".join(f"{r['url']} {r['ref'] or 'default branch'}" for r in found)
+                raise _refusal(
+                    InvalidArgument(
+                        f"{len(found)} indexed repositories match ({names or 'none'})",
+                        fix="Pass repo, and to_ref when the repository is indexed at several refs.",
+                    )
+                )
+            sides.append(found[0])
+        old, new = sides
+        if old["url"] != new["url"]:
+            raise _refusal(
+                InvalidArgument(
+                    f"{from_ref} is of {old['url']}, not of {new['url']}", fix="Pass repo."
+                )
+            )
+        return await compare_indexes(app.code_graph, old, new, file)
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     async def get_annotations(

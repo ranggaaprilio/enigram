@@ -567,6 +567,7 @@ def test_mcp_over_http_lists_the_tools(keyed_env):
         "get_flow",
         "get_callers",
         "query_graph",
+        "compare_refs",
         "get_annotations",
         "propose_annotation",
         "get_conflicts",

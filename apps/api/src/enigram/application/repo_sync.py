@@ -27,6 +27,7 @@ from enigram.application.ports import (
     IndexState,
 )
 from enigram.application.repo_auth import auth_env, scrub
+from enigram.application.snapshots import check_index_target, snapshots_of
 from enigram.application.staleness import WORKER_ACTOR, expire_verify_by
 from enigram.application.workspace_schema import fetch_schema
 from enigram.config import Config
@@ -198,7 +199,8 @@ async def delete_repo_job(
     repo_id: int,
 ) -> dict[str, Any]:
     """Orphan the repository's annotations (never delete them), remove its store and its code
-    graph. Its Markdown documents stay; DELETE /documents/{book} removes those."""
+    graph. Its Markdown documents stay; DELETE /documents/{book} removes those. With the last ref
+    of a URL that is not a snapshot, its snapshots go too."""
     from enigram.application.repo_store import store_path  # repo_store imports this module
 
     repo = await graph.get_repo_by_id(repo_id)
@@ -210,6 +212,8 @@ async def delete_repo_job(
     shutil.rmtree(store, ignore_errors=True)
     await graph.delete_repo(repo_id)
     if not any(r["url"] == repo["url"] for r in await graph.list_repos()):
+        for old in await snapshots_of(graph, repo["url"]):
+            await graph.delete_repo(old["id"])
         await graph.delete_repo_token(repo["url"])  # no other ref of it is left
     log.info("[repo] deleted repository %d (%s): %d notes orphaned", repo_id, repo["url"], orphaned)
     return {
@@ -233,6 +237,7 @@ async def index_repo(
     decider: DecisionProvider | None = None,
     token: str | None = None,
     on_stage: OnStage | None = None,
+    snapshot: bool = False,
 ) -> dict[str, Any]:
     """Index (or re-sync) a repository from one clone (`token`: a private repository's access
     token, see repo_auth). Markdown: changed files are deleted and
@@ -240,7 +245,8 @@ async def index_repo(
     overwritten. TypeScript: the code graph and flow summaries (`limit`: only the first N entry
     points), which need the Postgres `graph`. `on_stage(name, detail)` hears each stage as it
     starts: clone, scan, then code (the code graph) and docs (Markdown) when they run; from the
-    scan on, `detail["stages"]` lists every stage of this run."""
+    scan on, `detail["stages"]` lists every stage of this run. A `snapshot`
+    (application/snapshots.py) stores the code graph alone: no Markdown, notes or clone."""
     detail: dict[str, Any] = {"stages": ["clone", "scan"]}
 
     async def stage(name: str) -> None:
@@ -249,6 +255,10 @@ async def index_repo(
 
     repo = check_repo_url(url, cfg.repo_hosts)
     ref = check_ref(ref)
+    if graph is not None:
+        await check_index_target(graph, url, ref, snapshot=snapshot)
+    if snapshot:
+        notes = None  # they belong to the repository, not to an older ref of it
     removed: list[str] = []
     changed: list[str] = []
     rel_paths: dict[str, str] = {}
@@ -259,7 +269,7 @@ async def index_repo(
         await stage("clone")
         await asyncio.to_thread(clone, url, ref, root, token)
         await stage("scan")
-        files = collect_markdown(root, repo)
+        files = {} if snapshot else collect_markdown(root, repo)
         ts = is_ts_repo(root)
         js = not ts and cfg.code_javascript and is_js_repo(root)
         code_graph = bool((ts or js) and graph is not None)
@@ -290,16 +300,18 @@ async def index_repo(
                 notes=notes,
                 decider=decider,
                 schema=schema,
+                snapshot=snapshot,
             )
             if notes:
                 code["expired"] = await expire_verify_by(notes)
-            # The answering agent reads source from this store (repo_store imports this module).
-            from enigram.application import repo_store
+            if not snapshot:
+                # The answering agent reads source from this store (repo_store imports this module).
+                from enigram.application import repo_store
 
-            store = await asyncio.to_thread(
-                repo_store.ensure_store, cfg, url, ref, code["commit_sha"], token=token
-            )
-            code["store"] = str(store)
+                store = await asyncio.to_thread(
+                    repo_store.ensure_store, cfg, url, ref, code["commit_sha"], token=token
+                )
+                code["store"] = str(store)
         elif cfg.code_javascript:
             code = {"skipped": "no tsconfig.json, or package.json/jsconfig.json with JavaScript"}
             if not files:
