@@ -6,6 +6,7 @@ import {
   deleteDocument,
   getJob,
   getRepoStats,
+  indexRepo,
   listActiveJobs,
   listDocuments,
   messageOf,
@@ -14,6 +15,7 @@ import {
   type Job,
   type RepoStat,
 } from '../api'
+import { useJobWatch } from '../jobs'
 import { Plus, Search } from 'lucide-react'
 import Empty from '@/components/Empty'
 import Loading from '@/components/Loading'
@@ -28,6 +30,7 @@ import {
   buildSources,
   isActive,
   nameOf,
+  type RepoSource,
   type Source,
 } from '@/components/pipeline/sources'
 import { Button } from '@/components/ui/button'
@@ -75,6 +78,8 @@ export default function Pipeline() {
   // read once and kept on its row.
   const followed = useRef(new Map<number, string>())
 
+  const { report, follow } = useJobWatch()
+
   const loadRepos = useCallback(async () => {
     try {
       setRepos(await getRepoStats())
@@ -107,13 +112,14 @@ export default function Pipeline() {
       setDocs(rows)
       setJobs(active)
       setLoadError(null)
+      report(active)
       await settle(active)
     } catch (e) {
       setLoadError(messageOf(e))
     } finally {
       setLoads((n) => n + 1)
     }
-  }, [settle])
+  }, [settle, report])
 
   useEffect(() => {
     void load()
@@ -138,8 +144,19 @@ export default function Pipeline() {
 
   function repoQueued(job: Job, url: string) {
     followed.current.set(job.id, url)
+    follow(job)
     setJobs((list) => [...list.filter((j) => j.id !== job.id), job])
     setFinished(({ [url]: _, ...rest }) => rest)
+  }
+
+  async function syncAgain({ url, stat, finished: ended }: RepoSource) {
+    const ref = stat?.ref ?? ended?.payload.ref
+    try {
+      const { job } = await indexRepo(url, typeof ref === 'string' ? ref : undefined)
+      repoQueued(job, url)
+    } catch (e) {
+      toast.error(messageOf(e))
+    }
   }
 
   const update = (name: string, changes: Partial<Upload>) =>
@@ -314,6 +331,7 @@ export default function Pipeline() {
                   <SourceRow
                     key={s.key}
                     source={s}
+                    onSyncAgain={canEdit ? (repo) => void syncAgain(repo) : undefined}
                     onOpen={(key) => {
                       setDeleteError(null)
                       setSelected(key)

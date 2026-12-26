@@ -113,6 +113,11 @@ Git repositories, with the Markdown indexed from them grouped under each, and up
 Work in progress comes first, then what failed; *All / Repositories / Files* and a name filter
 narrow it.
 
+A repository whose last sync failed shows the error, what to do about it when that is known, and
+*Sync again* for maintainers. On every page a message says when an index you can see is running
+ends; one started by a webhook or by polling ends quietly, unless it fails and you are a
+maintainer.
+
 - **Add source** (maintainers) opens a drawer: a Git repository (with an access token for a
   private one, admins), PDF and Markdown files to upload, or *Schema (.sql)*: the workspace's
   database schema files (below).

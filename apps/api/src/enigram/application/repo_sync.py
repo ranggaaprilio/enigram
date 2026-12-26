@@ -142,11 +142,19 @@ def git_failure(command: str, stderr: str, url: str, token: str | None) -> Enigr
             if token
             else "only public repositories can be indexed without an access token"
         )
-        return EnigramError(f"git {command} failed: {url} does not exist or is private ({why})")
+        fix = (
+            "Check the address, or have an admin replace the repository's access token."
+            if token
+            else "Check the address. For a private repository an admin adds it with a token."
+        )
+        return EnigramError(
+            f"git {command} failed: {url} does not exist or is private ({why})", fix=fix
+        )
     lines = scrub(stderr, token).strip().splitlines()
     return EnigramError(
         f"git {command} failed: {lines[-1] if lines else 'no output'}",
         temporary=bool(_GIT_TEMPORARY.search(stderr)),
+        fix="Check the branch or tag name." if "Remote branch" in stderr else None,
     )
 
 

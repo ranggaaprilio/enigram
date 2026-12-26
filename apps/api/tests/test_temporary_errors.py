@@ -1,4 +1,5 @@
-"""is_temporary: which failures make the worker try a job again."""
+"""is_temporary and fix_for: which failures make the worker try a job again, and what a failed
+job tells people to do."""
 
 import httpx
 import openai
@@ -7,7 +8,15 @@ from botocore.exceptions import ClientError, EndpointConnectionError, NoCredenti
 from voyageai import error as voyage
 
 from enigram.application.repo_sync import git_failure
-from enigram.domain.errors import EnigramError, is_temporary
+from enigram.domain.errors import (
+    FIX_NO_STORAGE_KEY,
+    FIX_REFUSED,
+    FIX_TEMPORARY,
+    EnigramError,
+    ProviderUnavailableError,
+    fix_for,
+    is_temporary,
+)
 
 REQUEST = httpx.Request("POST", "https://x")
 
@@ -62,3 +71,35 @@ def test_is_temporary_also_through_the_error_that_names_the_provider(error, temp
 )
 def test_git_failures(stderr, temporary):
     assert is_temporary(git_failure("clone", stderr, "https://x/org/app", None)) is temporary
+
+
+@pytest.mark.parametrize(
+    ("error", "fix"),
+    [
+        (_status(401), FIX_REFUSED),
+        (_s3(403), FIX_REFUSED),
+        (NoCredentialsError(), FIX_NO_STORAGE_KEY),
+        (httpx.ConnectError("down"), FIX_TEMPORARY),
+        (ProviderUnavailableError("no model"), ProviderUnavailableError.fix),
+        (EnigramError("odd", fix="Do this."), "Do this."),
+        (ValueError("bug"), None),
+    ],
+)
+def test_fix_for_also_through_the_error_that_names_the_provider(error, fix):
+    assert fix_for(error) == fix
+    try:
+        raise EnigramError(f"chat failed: {error}") from error
+    except EnigramError as wrapped:
+        assert fix_for(wrapped) == fix
+
+
+@pytest.mark.parametrize(
+    ("stderr", "token", "words"),
+    [
+        ("fatal: Remote branch v9 not found in upstream origin", None, "branch or tag"),
+        ("fatal: could not read Username for 'https://x'", None, "private repository"),
+        ("fatal: Authentication failed for 'https://x'", "secret", "access token"),
+    ],
+)
+def test_git_failures_say_what_to_do(stderr, token, words):
+    assert words in fix_for(git_failure("clone", stderr, "https://x/org/app", token))

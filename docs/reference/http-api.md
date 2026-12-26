@@ -71,7 +71,7 @@ A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens cou
 | `POST /schema` (multipart `file`) | Save a workspace schema `.sql` file (201, with its `sha256`) and queue an index of every repository in the workspace (`jobs`; a repository with a queued job is left to it, none once the daily budget is used up). The same name replaces the file; the same content queues nothing. See [SQL tables](../guides/repositories.md#sql-tables-and-pii-marks) |
 | `GET /schema` | The workspace's schema file names |
 | `DELETE /schema/{name}` | Delete a schema file and queue an index of every repository, as above (`jobs`; 404 unknown) |
-| `GET /jobs/{id}` | One indexing job: status, result (chunks, timings, report), error; `attempts` and, while it waits to be [tried again](../self-hosting/deployment.md#failed-jobs), `run_after` |
+| `GET /jobs/{id}` | One indexing job: status, result (chunks, timings, report), error and, when known, `fix` (what to do about it); `attempts` and, while it waits to be [tried again](../self-hosting/deployment.md#failed-jobs), `run_after` |
 
 ## Repositories and code
 

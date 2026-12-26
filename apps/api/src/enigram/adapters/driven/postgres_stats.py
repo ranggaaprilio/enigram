@@ -141,7 +141,7 @@ class PostgresStats:
         # The API and the poller put "ref" in the payload only for a branch or tag.
         rows = await self.pool.fetch(
             "SELECT id, status, payload->>'trigger' AS trigger, created_at, started_at, "
-            "finished_at, error, result FROM enigram_jobs "
+            "finished_at, error, fix, result FROM enigram_jobs "
             "WHERE workspace = $1 AND kind = 'index_repo' AND payload->>'url' = $2 "
             "AND coalesce(payload->>'ref', '') = $3 ORDER BY id DESC LIMIT $4",
             self.workspace,

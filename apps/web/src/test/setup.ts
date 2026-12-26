@@ -24,6 +24,9 @@ globalThis.ResizeObserver ??= class {
 // Nor scrollIntoView, which cmdk calls on the active item of the command palette.
 Element.prototype.scrollIntoView ??= function () {}
 
+// Nor pointer capture, which a toast takes when it is pressed.
+Element.prototype.setPointerCapture ??= function () {}
+
 afterEach(() => {
   localStorage.clear()
   cleanup()

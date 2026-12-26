@@ -4,6 +4,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAccess } from '../access'
 import { ApiError, getRepoStat, indexRepo, messageOf, type RepoStatDetail } from '../api'
+import { useJobWatch } from '../jobs'
 import { formatAgo, formatSecs, formatTime } from '../format'
 import Empty from '@/components/Empty'
 import ErrorAlert from '@/components/ErrorAlert'
@@ -46,6 +47,7 @@ export default function RepoDetail() {
   const [repo, setRepo] = useState<RepoStatDetail | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { follow } = useJobWatch()
   const [queuing, setQueuing] = useState(false)
 
   const load = useCallback(async () => {
@@ -69,6 +71,7 @@ export default function RepoDetail() {
     try {
       const { job } = await indexRepo(repo.url, repo.ref ?? undefined)
       toast.success(`Re-index queued (job ${job.id})`)
+      follow(job)
       await load()
     } catch (e) {
       setError(messageOf(e))

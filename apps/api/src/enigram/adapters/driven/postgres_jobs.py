@@ -38,6 +38,8 @@ ALTER TABLE enigram_jobs ADD COLUMN IF NOT EXISTS progress JSONB;
 -- Retries (domain/job.py): how often it was started, and when a waiting one may start again.
 ALTER TABLE enigram_jobs ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE enigram_jobs ADD COLUMN IF NOT EXISTS run_after TIMESTAMPTZ;
+-- What to do about a failed job, next to its error.
+ALTER TABLE enigram_jobs ADD COLUMN IF NOT EXISTS fix TEXT;
 CREATE TABLE IF NOT EXISTS enigram_queries (
     id BIGSERIAL PRIMARY KEY,
     workspace TEXT NOT NULL,
@@ -105,6 +107,7 @@ def _job(row: asyncpg.Record) -> Job:
         progress=_loads(row["progress"]),
         attempts=row["attempts"],
         run_after=row["run_after"],
+        fix=row["fix"],
     )
 
 
@@ -170,15 +173,17 @@ class PostgresJobStore:
         status: str,
         result: dict[str, Any] | None = None,
         error: str | None = None,
+        fix: str | None = None,
     ) -> None:
         await self.pool.execute(
-            "UPDATE enigram_jobs SET status = $3, result = $4::jsonb, error = $5, "
+            "UPDATE enigram_jobs SET status = $3, result = $4::jsonb, error = $5, fix = $6, "
             "finished_at = now() WHERE workspace = $1 AND id = $2",
             self.workspace,
             job_id,
             status,
             json.dumps(result) if result is not None else None,
             error,
+            fix,
         )
 
     async def retry_later(

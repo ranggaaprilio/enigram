@@ -134,6 +134,9 @@ undone (finished ones are skipped). It waits 1 minute, then 5; after the third a
 `GET /jobs/{id}`, and other jobs run. Anything else (a wrong token, no such branch, a parse error)
 fails at once, and so does a graph edit.
 
+A `failed` job says in `fix` what to do, when the cause is known: check the branch name, replace
+a token, raise a cap, sync again later.
+
 A job that was running when the worker stopped starts again with the worker, and that counts as
 an attempt: a job that crashes the worker three times is `failed`. Three restarts by hand during
 one long job have the same effect; queue it again then.
