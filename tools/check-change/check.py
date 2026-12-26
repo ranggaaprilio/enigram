@@ -94,7 +94,7 @@ def ask(diff: str) -> dict:
         raise CheckFailed(f"Enigram did not answer: {e}") from e
 
 
-def summary(found: dict[str, list], checked: int, not_checked: int, too_large: list[str]) -> str:
+def summary(found: dict[str, list], counts: dict[str, int], too_large: list[str]) -> str:
     def text(value: object) -> str:
         return html.escape(" ".join(str(value).split()))
 
@@ -115,10 +115,16 @@ def summary(found: dict[str, list], checked: int, not_checked: int, too_large: l
     if not found["violations"] and not found["uncertain"]:
         lines += ["No verified note is broken by the parts that were checked.", ""]
     lines.append(
-        f"{len(found['symbols'])} indexed symbols touched, {checked} notes read by a model."
+        f"{len(found['symbols'])} indexed symbols touched, {counts['checked']} notes read by a "
+        "model."
     )
-    if not_checked:
-        lines.append(f"{not_checked} more notes were over the limit and not read.")
+    if counts["unsure_before"]:
+        lines.append(
+            f"{counts['unsure_before']} notes got no clear verdict, but neither did the code "
+            "before this change."
+        )
+    if counts["not_checked"]:
+        lines.append(f"{counts['not_checked']} more notes were over the limit and not read.")
     if found["skipped"]:
         lines.append(
             f"{len(found['skipped'])} places were not checked: no indexed symbol there, or the "
@@ -139,15 +145,15 @@ def main() -> int:
         command("notice", "Enigram: no API key, so this pull request was not checked.")
         return 0
     found: dict[str, list] = {"symbols": [], "violations": [], "uncertain": [], "skipped": []}
-    checked = not_checked = 0
+    counts = {"checked": 0, "not_checked": 0, "unsure_before": 0}
     try:
         sent, too_large = parts(pull_request_diff(env["BASE_SHA"], env["HEAD_SHA"]))
         for part in sent:
             answer = ask(part)
             for name, rows in found.items():
                 rows += answer[name]
-            checked += answer["checked"]
-            not_checked += answer["not_checked"]
+            for name in counts:
+                counts[name] += answer.get(name, 0)  # an older server has no unsure_before
     except CheckFailed as e:
         command("error" if strict else "warning", f"Enigram could not check this change: {e}")
         return int(strict)
@@ -160,8 +166,8 @@ def main() -> int:
         message = f"May touch note#{hit['note_id']}, read it: {hit['text']}"
         command("notice", message, hit["symbol"].split("#")[0])
     missed = [f"{name}: too large to check" for name in too_large]
-    if not_checked:
-        missed.append(f"{not_checked} notes were over the limit of one request")
+    if counts["not_checked"]:
+        missed.append(f"{counts['not_checked']} notes were over the limit of one request")
     for what in missed:
         command("error" if strict else "warning", f"Enigram did not check everything. {what}")
     if drifted := sum(1 for s in found["skipped"] if s["symbol"]):
@@ -170,7 +176,7 @@ def main() -> int:
             f"Enigram did not check {drifted} changed symbols: their code differs from the "
             "indexed commit. Index the base branch again.",
         )
-    report = summary(found, checked, not_checked, too_large)
+    report = summary(found, counts, too_large)
     if path := env.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as f:
             f.write(report)

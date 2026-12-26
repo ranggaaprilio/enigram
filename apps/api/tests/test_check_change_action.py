@@ -203,6 +203,13 @@ def test_notes_over_the_limit_are_no_pass_when_strict(run, enigram, strict, code
     assert got == code and "4 notes were over the limit" in out
 
 
+def test_doubts_from_before_the_change_are_only_counted(run, enigram):
+    enigram["answer"] = {"unsure_before": 2}
+    got, out, report = run(FAIL_ON_VIOLATION="true")
+    assert got == 0 and "::" not in out
+    assert "2 notes got no clear verdict, but neither did the code before this change" in report
+
+
 def test_code_that_differs_from_the_index_is_a_warning(run, enigram):
     drift = {"file": "src/a.ts", "line": 1, "symbol": "a", "reason": "x"}
     enigram["answer"] = {"skipped": [drift, {**drift, "symbol": None}]}

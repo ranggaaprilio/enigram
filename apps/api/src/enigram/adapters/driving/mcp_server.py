@@ -1149,6 +1149,7 @@ def create_server(
         """Check a code change against the team's verified notes before you commit it:
         `violations` are notes the changed code contradicts (with the probability and why) or
         whose symbol the change removes; `uncertain` got no clear verdict, so read them yourself.
+        `unsure_before` counts notes left out because the code was as unclear before the change.
         Fix the change or tell the user about every violation. `skipped` lists the parts of the
         diff that were not checked (no indexed symbol there, or the lines differ from the indexed
         commit), so an empty result is only a pass for the symbols in `symbols`. Notes on
