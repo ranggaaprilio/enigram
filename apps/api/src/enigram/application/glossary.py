@@ -67,6 +67,16 @@ def _synonyms(values: tuple[str, ...] | list[str], name: str) -> tuple[str, ...]
     return tuple(out)
 
 
+def clean_term(name: str, description: str, synonyms: list[str]) -> dict[str, Any]:
+    """A term's own words, checked; EnigramError when one is refused."""
+    name = _name(name)
+    return {
+        "name": name,
+        "description": _description(description),
+        "synonyms": _synonyms(synonyms, name),
+    }
+
+
 async def links_of(
     graph: CodeGraphRepository | None, links: tuple[dict[str, Any], ...] | list[dict[str, Any]]
 ) -> tuple[TermLink, ...]:

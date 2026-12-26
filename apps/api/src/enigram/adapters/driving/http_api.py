@@ -88,6 +88,7 @@ from enigram.application.doc_conflicts import conflicts_view
 from enigram.application.documents import documents_overview
 from enigram.application.glossary import NewTerm, change_term, create_term, delete_term
 from enigram.application.indexing import source_names
+from enigram.application.knowledge_file import KnowledgeFile, export_knowledge, import_knowledge
 from enigram.application.login import (
     end_session,
     invite,
@@ -502,6 +503,10 @@ async def _audit(
 ) -> None:
     name, actor = ws.cfg.workspace, _key_name(request) or ANONYMOUS
     await record(request.app.state.audit, name, actor, action, str(target), **details)
+
+
+def _sizes(file: KnowledgeFile) -> dict[str, int]:
+    return {"notes": len(file.notes), "terms": len(file.terms), "memories": len(file.memories)}
 
 
 def _note_json(note: Annotation, *, summary: bool = True) -> dict[str, Any]:
@@ -1658,6 +1663,38 @@ def create_app(
             raise _raise_http(e) from e
         about = {"on": note.target_ref, "status": note.status, "author": note.author}
         await _audit(request, ws, "note.delete", annotation_id, **about)
+
+    @app.get("/knowledge/export")
+    async def export_knowledge_route(ws: Admin, request: Request) -> KnowledgeFile:
+        """The workspace's notes, glossary and every key's memories, as one JSON file."""
+        found = await export_knowledge(
+            ws.cfg.workspace, ws.code_graph, ws.notes, ws.terms, ws.memory
+        )
+        await _audit(request, ws, "knowledge.export", ws.cfg.workspace, **_sizes(found))
+        return found
+
+    @app.post("/knowledge/import")
+    async def import_knowledge_route(
+        ws: Admin, request: Request, body: KnowledgeFile
+    ) -> dict[str, Any]:
+        """Add what an export holds and this workspace does not have; importing it again adds
+        nothing. Repositories are matched by URL, so index them first."""
+        source = body.workspace or "a file"
+        # Whose memories the file holds: their agents will read them.
+        about = {"memory_keys": sorted({m.api_key or "" for m in body.memories})}
+        try:
+            done = await import_knowledge(
+                ws.code_graph, ws.notes, ws.terms, ws.memory, body, _actor(request)
+            )
+        except BaseException as e:
+            # Some of it may be stored already, so a failed import is recorded too.
+            await _audit(request, ws, "knowledge.import", source, **about, failed=True)
+            if isinstance(e, EnigramError):
+                raise _raise_http(e) from e
+            raise
+        added = {k: done[k]["added"] for k in ("notes", "terms", "memories")}
+        await _audit(request, ws, "knowledge.import", source, **about, **added)
+        return done
 
     @app.get("/terms")
     async def list_terms(

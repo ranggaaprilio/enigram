@@ -106,11 +106,14 @@ access control: names no key can have), the action, its target, a few details an
 | Workspaces and repositories | `workspace.create`, `repo.index`, `repo.snapshot`, `repo.delete`, `repo.token`, `repo.webhook_secret` |
 | Documents and schema files | `document.upload`, `document.delete`, `schema.upload`, `schema.delete` |
 | Graph edits | `graph.edit_entity`, `graph.edit_relation`, `graph.merge_entities`, `graph.delete_entity`, `graph.delete_relation` |
+| Export and import | `knowledge.export`, `knowledge.import` |
 | Other deletions | `note.delete`, `term.delete`, `memory.delete`, `agent.delete` |
 
 - Work done by the queue (an index, a graph edit, a deletion) is recorded when it is asked for,
   with the job's id in the details; the job says how it ended.
 - Keys, tokens, secrets and the text of notes are never in it.
+- An import that fails is recorded with `failed`, as part of the file may have been added. The
+  entry also names the keys whose memories the file holds.
 - Entries are kept for good (table `audit_events`); nothing in Enigram changes or deletes them.
 - An entry that cannot be stored does not undo the change: it is written to the API's log as
   `[audit] not stored`.

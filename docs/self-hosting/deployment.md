@@ -161,6 +161,42 @@ every code embedding is counted, and three caps bound the spend. `0` turns one o
 - A `budget_exceeded` job is re-queued by hand (upload or `POST /repos` again) once the budget
   allows.
 
+## Export and import
+
+What people and agents wrote (notes, glossary terms, memories) lives only in Postgres; everything
+else can be indexed again. An admin's key saves it as a file, and adds it to another workspace or
+server:
+
+```bash
+curl -fsS -H "Authorization: Bearer $KEY" -H "X-Enigram-Workspace: default" \
+  http://localhost:8080/knowledge/export > knowledge.json
+
+curl -fsS -H "Authorization: Bearer $KEY" -H "X-Enigram-Workspace: other" \
+  -H "Content-Type: application/json" --data-binary @knowledge.json \
+  http://localhost:8080/knowledge/import
+```
+
+:::warning
+
+The file holds the memories of every key, as an admin can read them. Keep it as private as the
+database. To pass it on without them, remove its `memories` list.
+
+:::
+
+- **Index the repositories first.** They are matched by URL and ref (or by URL alone when there is
+  only one). Notes on a repository that is not indexed are left out and named in the answer;
+  import the file again once it is. Links of a term to such code are left out for good.
+- **An import only adds.** What the workspace has is skipped, so importing twice doubles nothing,
+  and changes made since the export are not undone. A term is recognised by its name.
+- **Notes are checked against the code**, as after a re-index: changed code makes a note *needs
+  verification*, a symbol that is gone makes it *orphaned*.
+- Authors, verifiers and dates are kept as they are in the file, unchecked: import only files you
+  trust. A memory keeps the name of its
+  key; an agent finds it again with a key of that name.
+- No chat model is called. Memories are embedded again.
+- Not in the file: a note's change history, which memory a note was made from, chats, traces,
+  members and keys. It does not replace a backup of the database.
+
 ## Production checklist
 
 - [ ] [API keys](access-control.md#api-keys) set, or [sign-in](access-control.md#sign-in) with an
