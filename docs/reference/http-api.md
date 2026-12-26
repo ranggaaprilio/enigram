@@ -10,7 +10,8 @@ set, every route except `GET /health` and the signed repository webhook needs
 `Authorization: Bearer <key>`. A request works on the workspace named in its
 `X-Enigram-Workspace` header, else the key's default workspace.
 
-The minimum role for each route is in [Roles and permissions](roles.md).
+The minimum role for each route is in [Roles and permissions](roles.md). A refusal carries a
+stable `code` next to its `detail`: see [Error codes](errors.md).
 
 ## Asking
 

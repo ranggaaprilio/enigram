@@ -66,7 +66,7 @@ from enigram.domain.answer import NO_ANSWER_MARKER, QueryResult, Source
 from enigram.domain.budget import BudgetExceeded
 from enigram.domain.citations import check_citations
 from enigram.domain.code import CodeCitation, CodeSymbol, parse_code_citations
-from enigram.domain.errors import EnigramError, NotFound
+from enigram.domain.errors import EnigramError, NotFound, RepoNotIndexed
 from enigram.domain.secrets import redact
 
 log = logging.getLogger(__name__)
@@ -876,7 +876,7 @@ def _select(
         raise EnigramError(f"{repo} is indexed at several refs ({names}); pass one of these names")
     indexed = ", ".join(sorted(repo_name(r, hosts) for r in repos))
     where = f" ({ref})" if ref else ""
-    raise EnigramError(f"{repo}{where} is not indexed; indexed: {indexed}")
+    raise RepoNotIndexed(f"{repo}{where} is not indexed; indexed: {indexed}")
 
 
 async def cited_code(

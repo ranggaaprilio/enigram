@@ -19,6 +19,9 @@ BUDGET_EXCEEDED = "budget_exceeded"  # the job status
 class BudgetExceeded(EnigramError):
     """A token cap was reached; the job stops (status budget_exceeded) or the query answers 429."""
 
+    code = "budget_exceeded"
+    fix = "Wait until tomorrow (UTC), or have an admin raise the cap."
+
 
 @dataclass
 class TokenMeter:

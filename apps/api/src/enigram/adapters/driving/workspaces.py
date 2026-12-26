@@ -24,7 +24,7 @@ from enigram.application.ports import (
     TermRepository,
 )
 from enigram.config import Config
-from enigram.domain.errors import NotFound
+from enigram.domain.errors import WorkspaceNotFound
 from enigram.domain.workspace import check_workspace_name
 
 WORKSPACE_HEADER = "x-enigram-workspace"
@@ -87,7 +87,7 @@ class Workspaces:
             if found := self.open.get(name):
                 return found
             if name not in {w["name"] for w in await self.store.list_workspaces()}:
-                raise NotFound(f"No workspace {name!r}")
+                raise WorkspaceNotFound(f"No workspace {name!r}")
             if name == self.cfg.workspace:  # the worker builds it here, the API in start()
                 ws = await _build(self.cfg, self.deps, self.store)
             else:

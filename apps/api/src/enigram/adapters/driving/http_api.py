@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -107,7 +108,15 @@ from enigram.domain.annotation import ANNOTATION_MAX_CHARS, Annotation
 from enigram.domain.answer import QUERY_MODE, QueryResult
 from enigram.domain.budget import BudgetExceeded, metered
 from enigram.domain.chunk import SOURCE_SUFFIXES, book_name
-from enigram.domain.errors import EnigramError, Forbidden, NotFound
+from enigram.domain.errors import (
+    EnigramError,
+    Forbidden,
+    NotConfigured,
+    NotFound,
+    RepoNotIndexed,
+    RoleTooLow,
+    WorkspaceNotFound,
+)
 
 log = logging.getLogger(__name__)
 
@@ -473,6 +482,17 @@ def _raise_http(e: EnigramError) -> HTTPException:
     return HTTPException(422, str(e))
 
 
+async def _error_response(request: Request, exc: HTTPException) -> Response:
+    """An HTTPException raised `from` an EnigramError also carries its code and fix; any other
+    keeps FastAPI's {"detail"}."""
+    cause = exc.__cause__
+    if not isinstance(cause, EnigramError):
+        return await http_exception_handler(request, exc)
+    return JSONResponse(
+        {"detail": exc.detail, "code": cause.code, "fix": cause.fix}, status_code=exc.status_code
+    )
+
+
 def _caller(request: Request) -> Caller:
     """OPEN (everyone acts as admin) when ENIGRAM_API_KEYS is not set."""
     return getattr(request.state, "caller", OPEN)
@@ -489,7 +509,8 @@ async def _workspace(request: Request) -> Workspace:
     name = caller.workspace_for(asked, workspaces.cfg.workspace)
     role = caller.role_in(name)  # checked before the workspace's adapters are built
     if role is None:
-        raise HTTPException(404, f"No workspace {name!r}")
+        missing = WorkspaceNotFound(f"No workspace {name!r}")
+        raise _raise_http(missing) from missing
     try:
         ws = await workspaces.get(name)
     except NotFound as e:
@@ -502,9 +523,10 @@ def _need(minimum: str) -> Callable[..., Awaitable[Workspace]]:
     async def check(request: Request, ws: Annotated[Workspace, Depends(_workspace)]) -> Workspace:
         role = request.state.role
         if not at_least(role, minimum):
-            raise HTTPException(
-                403, f"Needs the {minimum} role in workspace {ws.cfg.workspace} (yours: {role})"
+            low = RoleTooLow(
+                f"Needs the {minimum} role in workspace {ws.cfg.workspace} (yours: {role})"
             )
+            raise _raise_http(low) from low
         return ws
 
     return check
@@ -605,6 +627,7 @@ def create_app(
             await store.close()
 
     app = FastAPI(title="enigram", lifespan=lifespan)
+    app.add_exception_handler(HTTPException, _error_response)
     if cfg.api_keys or cfg.oidc is not None:
         app.add_middleware(ApiKeyMiddleware)
 
@@ -638,7 +661,8 @@ def create_app(
     async def login(request: Request, next: str = "/") -> RedirectResponse:
         provider = request.app.state.identity
         if provider is None:
-            raise HTTPException(404, "Sign-in is not set up (OIDC_ISSUER)")
+            off = NotConfigured("Sign-in is not set up (OIDC_ISSUER)")
+            raise HTTPException(404, str(off)) from off
         start = new_login()
         try:
             url = await provider.authorize_url(start.state, start.nonce, start.verifier)
@@ -663,7 +687,8 @@ def create_app(
     ) -> RedirectResponse:
         provider = request.app.state.identity
         if provider is None:
-            raise HTTPException(404, "Sign-in is not set up (OIDC_ISSUER)")
+            off = NotConfigured("Sign-in is not set up (OIDC_ISSUER)")
+            raise HTTPException(404, str(off)) from off
         if error:
             return _failed(f"The provider refused the sign-in ({error})")
         try:
@@ -944,7 +969,7 @@ def create_app(
 
     async def _refuse_when_exhausted(ws: Workspace) -> None:
         if message := await daily_exhausted(ws.store, ws.cfg):
-            raise HTTPException(429, message)
+            raise HTTPException(429, message) from BudgetExceeded(message)
 
     @app.post("/repos", status_code=202)
     async def index_repo_route(ws: Maintainer, request: Request, body: RepoRequest) -> Any:
@@ -1186,7 +1211,8 @@ def create_app(
     async def detect_conflicts_route(ws: Maintainer, request: Request, body: ConflictDetect) -> Any:
         ref = body.ref or None
         if await ws.code_graph.get_repo(body.url, ref) is None:
-            raise HTTPException(404, f"{body.url} ({ref or 'default branch'}) is not indexed")
+            missing = RepoNotIndexed(f"{body.url} ({ref or 'default branch'}) is not indexed")
+            raise HTTPException(404, str(missing)) from missing
         store = ws.store
         await _refuse_when_exhausted(ws)
         if any(

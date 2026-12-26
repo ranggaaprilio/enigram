@@ -35,7 +35,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Reference',
-      items: ['reference/http-api', 'reference/roles', 'reference/decision-layer'],
+      items: ['reference/http-api', 'reference/errors', 'reference/roles', 'reference/decision-layer'],
     },
     {
       type: 'category',
