@@ -102,7 +102,10 @@ def parse_diff(diff: str) -> list[Hunk]:
     seen = False
     start, body = 0, []
     old_left = new_left = 0
-    for line in diff.splitlines():
+    # Only "\n" ends a line of a diff: splitlines() also cuts at a form feed or a lone "\r" inside
+    # one, and the hunk's counts would then hide the lines after it.
+    for line in diff.removesuffix("\n").split("\n"):
+        line = line.removesuffix("\r")
         if old_left > 0 or new_left > 0:
             if line.startswith("\\"):  # "\ No newline at end of file"
                 continue

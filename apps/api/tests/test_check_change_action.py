@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 import threading
@@ -19,6 +20,7 @@ from test_worker import FakeJobStore
 
 from enigram.adapters.driven import lightrag_engine
 from enigram.adapters.driving import http_api as api
+from enigram.application.change_check import parse_diff
 from enigram.application.ports import ParsedGraph
 from enigram.config import Config
 
@@ -181,12 +183,41 @@ def test_a_fork_without_the_key_and_a_push_are_not_checked(run, enigram):
     assert enigram["asked"] == []
 
 
-def test_a_large_diff_is_cut_between_files():
-    import runpy
-
+def test_a_large_diff_is_cut_between_files_then_hunks():
     parts = runpy.run_path(str(SCRIPT))["parts"]
-    file = "diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n@@ -1 +1 @@\n-a\n+" + "b" * 90_000 + "\n"
-    huge = "diff --git a/big b/big\n@@ -1 +1 @@\n" + "+" * 200_001 + "\n"
-    sent, too_large = parts("".join(file.format(n) for n in "xyz") + huge)
-    assert [p.count("diff --git") for p in sent] == [2, 1]
+    head = "diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n"
+    hunk = "@@ -1 +1 @@\n-a\n+" + "b" * 90_000 + "\n"
+    sent, too_large = parts("".join(head.format(n) + hunk for n in "xyz"))
+    assert [p.count("diff --git") for p in sent] == [2, 1] and too_large == []
+
+    huge = "@@ -9 +9 @@\n-a\n+" + "b" * 200_001 + "\n"
+    sent, too_large = parts(head.format("big") + hunk * 3 + huge)
+    assert [p.count("@@ -1") for p in sent] == [2, 1]
+    assert all(p.startswith("diff --git a/big") for p in sent)
     assert too_large == ["a/big b/big"]
+    new = "diff --git a/n b/n\nnew file mode 100644\n--- /dev/null\n+++ b/n\n"
+    assert parts(new + huge) == ([], [])
+
+
+@pytest.mark.parametrize(("strict", "code"), [("false", 0), ("true", 1)])
+def test_notes_over_the_limit_are_no_pass_when_strict(run, enigram, strict, code):
+    enigram["answer"] = {"not_checked": 4}
+    got, out, _ = run(FAIL_ON_VIOLATION=strict)
+    assert got == code and "4 notes were over the limit" in out
+
+
+def test_code_that_differs_from_the_index_is_a_warning(run, enigram):
+    drift = {"file": "src/a.ts", "line": 1, "symbol": "a", "reason": "x"}
+    enigram["answer"] = {"skipped": [drift, {**drift, "symbol": None}]}
+    got, out, _ = run(FAIL_ON_VIOLATION="true")
+    assert got == 0 and "did not check 1 changed symbols" in out
+
+
+def test_a_pull_request_cannot_hide_a_change(run, enigram, tmp_path):
+    """Neither as binary in .gitattributes nor behind a line break that git does not know."""
+    repo = tmp_path / "repo"
+    changes = {".gitattributes": "*.ts -diff\n", "src/a.ts": "// x\ry\x0cz\nexport const a = 3\n"}
+    run(HEAD_SHA=git_commit(repo, changes, "hide"))
+    ((_, _, body),) = enigram["asked"]
+    (hunk,) = [h for h in parse_diff(body["diff"]) if h.file == "src/a.ts"]
+    assert hunk.lines == ("-export const a = 1", "+// x\ry\x0cz", "+export const a = 3")

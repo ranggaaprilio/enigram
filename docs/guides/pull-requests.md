@@ -45,7 +45,7 @@ The runner must reach Enigram: a server on your own network needs a self-hosted 
 | `workspace` | the key's default | |
 | `repo` | the repository's address on GitHub | Its URL as indexed in Enigram |
 | `ref` | | The indexed branch or tag, when there are several |
-| `fail-on-violation` | `false` | `true` fails the job on a violation, and when the check could not run |
+| `fail-on-violation` | `false` | `true` fails the job on a violation, and when not everything could be checked |
 
 ## What you see
 
@@ -65,8 +65,8 @@ Warnings and summaries show the text of notes. On a public repository everyone c
   request, on every push to the pull request. The caps of a query apply (`DAILY_TOKEN_BUDGET`,
   `PER_KEY_DAILY_TOKENS`).
 - Code that differs from the indexed commit is not checked, and the summary counts such places.
-  Keep the index up to date with the branch that pull requests go to.
+  Keep the index up to date with the branch that pull requests go to: this never fails the job.
 - Pull requests from forks get no secrets, so they are not checked.
-- A diff is sent in parts of 200,000 characters; a single file above that is left out and named.
+- A diff is sent in parts of 200,000 characters; a single hunk above that is left out and named.
 - Do not use `pull_request_target` to get around the fork limit: it gives secrets to a workflow
   that handles someone else's code.

@@ -37,36 +37,39 @@ def command(kind: str, message: str, file: str = "") -> None:
 
 def pull_request_diff(base: str, head: str) -> str:
     """What the pull request changes since it left its base. Renames are detected: a moved file
-    must not look like a removed one."""
-    git = ["git", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff"]
+    must not look like a removed one. `--text`: a .gitattributes in the pull request must not
+    hide a file as binary. Decoded without newline translation, which would shift the hunks."""
+    git = ["git", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--text"]
     done = subprocess.run(
-        [*git, "--no-textconv", "--find-renames", f"{base}...{head}"],
-        capture_output=True,
-        text=True,
-        errors="replace",
+        [*git, "--no-textconv", "--find-renames", f"{base}...{head}"], capture_output=True
     )
     if done.returncode:
         raise CheckFailed(
-            f"git diff failed: {done.stderr.strip()[:300]} "
+            f"git diff failed: {done.stderr.decode(errors='replace').strip()[:300]} "
             "(does actions/checkout have fetch-depth: 0?)"
         )
-    return done.stdout
+    return done.stdout.decode(errors="replace")
 
 
 def parts(diff: str) -> tuple[list[str], list[str]]:
-    """The diff in parts the API accepts, cut between files, and the files too large for one.
-    A file without hunks (binary, or only renamed) has nothing to check."""
+    """The diff in parts the API accepts, cut between files (a large file between its hunks), and
+    the files with a hunk too large for one. New files and files without hunks (only renamed)
+    hold no code that a note is on."""
     out: list[str] = []
     too_large: list[str] = []
     for file in re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE):
-        if not re.search(r"^@@ ", file, flags=re.MULTILINE):
+        header, *hunks = re.split(r"^(?=@@ )", file, flags=re.MULTILINE)
+        if not hunks or "\n--- /dev/null\n" in header:
             continue
-        if len(file) > PART_CHARS:
-            too_large.append(file.splitlines()[0].removeprefix("diff --git "))
-        elif out and len(out[-1]) + len(file) <= PART_CHARS:
-            out[-1] += file
-        else:
-            out.append(file)
+        fitting = [h for h in hunks if len(header) + len(h) <= PART_CHARS]
+        if len(fitting) < len(hunks):
+            too_large.append(header.split("\n")[0].removeprefix("diff --git "))
+        pieces = [file] if len(file) <= PART_CHARS else [header + h for h in fitting]
+        for piece in pieces:
+            if out and len(out[-1]) + len(piece) <= PART_CHARS:
+                out[-1] += piece
+            else:
+                out.append(piece)
     return out, too_large
 
 
@@ -159,12 +162,23 @@ def main() -> int:
     for hit in found["uncertain"]:
         message = f"May touch note#{hit['note_id']}, read it: {hit['text']}"
         command("notice", message, hit["symbol"].split("#")[0])
+    missed = [f"{name}: too large to check" for name in too_large]
+    if not_checked:
+        missed.append(f"{not_checked} notes were over the limit of one request")
+    for what in missed:
+        command("error" if strict else "warning", f"Enigram did not check everything. {what}")
+    if drifted := sum(1 for s in found["skipped"] if s["symbol"]):
+        command(
+            "warning",
+            f"Enigram did not check {drifted} changed symbols: their code differs from the "
+            "indexed commit. Index the base branch again.",
+        )
     report = summary(found, checked, not_checked, too_large)
     if path := env.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as f:
             f.write(report)
     print(f"{len(found['violations'])} violations, {len(found['uncertain'])} without a verdict")
-    return int(strict and bool(found["violations"]))
+    return int(strict and bool(found["violations"] or missed))
 
 
 if __name__ == "__main__":

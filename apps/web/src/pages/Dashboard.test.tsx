@@ -263,9 +263,7 @@ describe('Dashboard', () => {
     it('is gone when questions were asked before, even if not lately', async () => {
       const fetch = show(unasked, { ready: true, asked: true })
       await screen.findByRole('heading', { name: 'Needs attention' })
-      await waitFor(() =>
-        expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/readiness'),
-      )
+      await waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/readiness'))
       await act(async () => {}) // its answer is on the page
       expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
     })
