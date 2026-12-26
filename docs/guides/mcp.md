@@ -247,6 +247,8 @@ the decision layer reads every `verified` note on that symbol against the new co
   migration), the code whose SQL strings read or write it, up to 20 per table.
 
 Nothing is stored. It needs the decision layer and spends query tokens (one decision per note).
+Over REST it is `POST /check-change`, which a [GitHub Action](pull-requests.md) can run on every pull
+request.
 
 :::caution
 

@@ -38,6 +38,7 @@ from enigram.application.annotations import (
 )
 from enigram.application.audit import record
 from enigram.application.budget import daily_exhausted, query_allowance
+from enigram.application.change_check import ChangeCheck, check_repo_change
 from enigram.application.chat import (
     STOPPED,
     STOPPED_BY_USER,
@@ -166,6 +167,12 @@ class QueryRequest(BaseModel):
 
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class ChangeRequest(BaseModel):
+    diff: str  # unified, against the indexed commit
+    repo: str | None = None  # the URL; needed when several are indexed
+    ref: str | None = None
 
 
 class EntityEdit(BaseModel):
@@ -1822,6 +1829,26 @@ def create_app(
         )
         view = verification_view(result.answer, result.extra, ws.cfg.verify_badges)
         return {"id": query_id, **asdict(result), "verification": view}
+
+    @app.post("/check-change")
+    async def check_change_route(ws: Viewer, request: Request, body: ChangeRequest) -> ChangeCheck:
+        """The verified notes a diff would break: the MCP tool check_change, for CI."""
+        try:
+            return await check_repo_change(
+                ws.cfg,
+                ws.store,
+                ws.decider,
+                ws.code_graph,
+                ws.notes,
+                body.diff,
+                repo=body.repo,
+                ref=body.ref,
+                key=_key_name(request),
+            )
+        except BudgetExceeded as e:
+            raise HTTPException(429, str(e)) from e
+        except EnigramError as e:
+            raise _raise_http(e) from e
 
     @app.get("/queries")
     async def list_queries(

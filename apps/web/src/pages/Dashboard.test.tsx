@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -263,7 +263,8 @@ describe('Dashboard', () => {
     it('is gone when questions were asked before, even if not lately', async () => {
       const fetch = show(unasked, { ready: true, asked: true })
       await screen.findByRole('heading', { name: 'Needs attention' })
-      expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/readiness')
+      await waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/readiness'))
+      await act(async () => {}) // its answer is on the page
       expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
     })
   })
