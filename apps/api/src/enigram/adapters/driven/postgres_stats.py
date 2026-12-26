@@ -89,6 +89,43 @@ class PostgresStats:
         )
         return {r["origin"]: r["sentences"] for r in rows}
 
+    async def weak_answers(self, since: date, limit: int) -> list[dict[str, Any]]:
+        # Sentences: extra.origins counts them per origin; extra.verification (VERIFY_ANSWERS)
+        # has one relation per cited sentence. Neither is there on every answer.
+        rows = await self.pool.fetch(
+            "WITH q AS (SELECT id, source, question, created_at, found, "
+            "(SELECT coalesce(sum(o.value::int), 0) FROM jsonb_each_text(CASE "
+            "WHEN jsonb_typeof(result->'extra'->'origins') = 'object' "
+            "THEN result->'extra'->'origins' ELSE '{}'::jsonb END) o) AS sentences, "
+            "coalesce((result->'extra'->'origins'->>'unsupported')::int, 0) AS unsupported, "
+            "jsonb_array_length(jsonb_path_query_array(result, "
+            "'$.extra.verification.sentences[*] ? (@.relation == \"partly\")')) AS partly, "
+            "result->'extra'->'diagnostics'->'repos_touched' AS repos, "
+            "jsonb_path_query_first(result, "
+            "'$.sources[*] ? (@.origin == \"code\" && @.target != \"\").target') #>> '{}' "
+            "AS target "
+            f"FROM enigram_queries WHERE workspace = $1 AND {_DAY} >= $2), "
+            "f AS (SELECT query_id, count(*) AS down, "
+            "array_agg(comment ORDER BY updated_at) FILTER (WHERE comment <> '') AS comments "
+            "FROM answer_feedback WHERE workspace = $1 AND value = 'down' GROUP BY query_id) "
+            "SELECT q.*, coalesce(f.down, 0) AS down, "
+            "coalesce(f.comments, '{}') AS comments FROM q LEFT JOIN f ON f.query_id = q.id "
+            "WHERE q.found IS false OR f.down > 0 OR (q.unsupported + coalesce(q.partly, 0) > 0 "
+            "AND 2 * (q.unsupported + coalesce(q.partly, 0)) >= q.sentences) "
+            "ORDER BY q.id DESC LIMIT $3",
+            self.workspace,
+            since,
+            limit,
+        )
+        return [
+            {
+                **dict(r),
+                "partly": r["partly"] or 0,
+                "repos": json.loads(r["repos"]) if r["repos"] else [],
+            }
+            for r in rows
+        ]
+
     async def repo_sizes(self) -> dict[int, dict[str, int]]:
         rows = await self.pool.fetch(
             "SELECT r.id, "

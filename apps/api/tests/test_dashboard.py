@@ -67,6 +67,19 @@ def test_the_window_is_one_to_ninety_days(notes_env, days, status):
         assert response.json()["days"] == days
 
 
+@pytest.mark.parametrize(("role", "status"), [("contributor", 403), ("maintainer", 200)])
+def test_weak_answers_are_for_maintainers(notes_env, role, status):
+    client, store, _, _, _ = notes_env
+    _grant(store, "laptop-a", role)
+
+    response = client.get("/stats/weak-answers?days=7", headers=_bearer(LAPTOP_KEY))
+
+    assert response.status_code == status
+    if status == 200:
+        body = response.json()
+        assert (body["days"], body["items"], body["truncated"]) == (7, [], False)
+
+
 SHA_NOW = "f" * 40
 
 

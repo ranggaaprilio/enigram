@@ -203,6 +203,7 @@ describe('App frame', () => {
       ['Graph', '/w/ws-a/graph'],
       ['Memory', '/w/ws-a/memory'],
       ['Inbox', '/w/ws-a/review'],
+      ['Weak answers', '/w/ws-a/weak-answers'],
       ['Members', '/w/ws-a/members'], // no /me here: the API alone decides
       ['Agents', '/w/ws-a/agents'],
       ['Setup', '/w/ws-a/setup'],

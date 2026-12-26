@@ -80,6 +80,7 @@ from enigram.application.dashboard import (
     dashboard,
     repo_detail,
     repo_rows,
+    weak_answers,
     workspaces_overview,
 )
 from enigram.application.doc_conflicts import conflicts_view
@@ -1405,6 +1406,15 @@ def create_app(
             for row in await workspaces.list()
         }
         return jsonable_encoder(await workspaces_overview(workspaces.cfg, stats_of, days))
+
+    @app.get("/stats/weak-answers")
+    async def stats_weak_answers(
+        ws: Maintainer, days: Annotated[int, Query(ge=1, le=90)] = 30
+    ) -> dict[str, Any]:
+        """Questions of the last `days` UTC days whose answer needs work: a thumb down, no
+        answer, or at least half of its sentences without full support; with the reasons, the
+        readers' comments (without their names) and the repositories looked in."""
+        return jsonable_encoder(await weak_answers(await ws.deps.new_stats(ws.store), days))
 
     @app.get("/stats/repos")
     async def stats_repos(ws: Viewer) -> list[dict[str, Any]]:

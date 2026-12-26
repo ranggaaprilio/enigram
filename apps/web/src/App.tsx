@@ -34,6 +34,7 @@ const Memory = lazy(() => import('./pages/Memory'))
 const Members = lazy(() => import('./pages/Members'))
 const Review = lazy(() => import('./pages/Review'))
 const Setup = lazy(() => import('./pages/Setup'))
+const WeakAnswers = lazy(() => import('./pages/WeakAnswers'))
 const TraceList = lazy(() => import('./pages/Trace').then((m) => ({ default: m.TraceList })))
 const TraceDetail = lazy(() => import('./pages/Trace').then((m) => ({ default: m.TraceDetail })))
 
@@ -234,6 +235,7 @@ function WorkspaceShell({ home }: { home: string }) {
                       <Route path="code" element={<Moved to="knowledge" />} />
                       <Route path="annotations" element={<Moved to="knowledge" tab="notes" />} />
                       <Route path="review" element={<Review />} />
+                      <Route path="weak-answers" element={<WeakAnswers />} />
                       <Route path="trace" element={<TraceList />} />
                       <Route path="trace/:id" element={<TraceDetail />} />
                       <Route path="graph" element={<Graph />} />

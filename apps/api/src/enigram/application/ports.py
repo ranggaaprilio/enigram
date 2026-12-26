@@ -882,6 +882,13 @@ class DashboardStats(Protocol):
         """Answer sentences per origin label (domain.origin.ORIGINS)."""
         ...
 
+    async def weak_answers(self, since: date, limit: int) -> list[dict[str, Any]]:
+        """The answers of application/dashboard.weak_answers, newest first: {"id", "source",
+        "question", "created_at", "found", "sentences", "unsupported", "partly" (sentences),
+        "repos" (names the agent looked in), "target" (the first cited symbol, or None), "down"
+        (readers), "comments"}."""
+        ...
+
     async def repo_sizes(self) -> dict[int, dict[str, int]]:
         """Repo id -> {"files", "symbols", "entrypoints"}."""
         ...

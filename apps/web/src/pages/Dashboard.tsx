@@ -114,6 +114,7 @@ export default function Dashboard() {
 
 function Panels({ stats }: { stats: Stats }) {
   const { attention, questions, answers, review, knowledge, tokens } = stats
+  const access = useAccess()
   const documents = Object.values(knowledge.documents).reduce((a, b) => a + b, 0)
   if (questions.asked === 0 && knowledge.repos.length === 0 && documents === 0) {
     return (
@@ -192,6 +193,11 @@ function Panels({ stats }: { stats: Stats }) {
             label="Not answered"
             value={percent(questions.unanswered, questions.asked)}
             hint={`${number(questions.unanswered)} found no context`}
+            to={
+              access.can('maintainer')
+                ? `/weak-answers?show=unanswered&days=${stats.days}`
+                : undefined
+            }
           />
           <Tile
             label="Typical answer time"

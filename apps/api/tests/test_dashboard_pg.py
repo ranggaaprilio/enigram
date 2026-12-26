@@ -13,10 +13,12 @@ import pytest
 from code_fakes import SHA, fixture_graph
 
 from enigram.adapters.driven.postgres_annotations import PostgresAnnotations
+from enigram.adapters.driven.postgres_chat import PostgresChat
 from enigram.adapters.driven.postgres_code_graph import PostgresCodeGraph
 from enigram.adapters.driven.postgres_conflicts import PostgresConflicts
 from enigram.adapters.driven.postgres_jobs import PostgresJobStore
 from enigram.adapters.driven.postgres_stats import PostgresStats
+from enigram.application.dashboard import weak_answers
 from enigram.domain.annotation import summary_hash
 
 pytestmark = pytest.mark.postgres
@@ -41,8 +43,10 @@ async def world(pool):
     await graph.ensure_schema()
     await PostgresConflicts(pool, workspace).ensure_schema()
     await PostgresAnnotations(pool, workspace).ensure_schema()
+    await PostgresChat(pool, workspace).ensure_schema()
     yield workspace, graph
     for table in (
+        "answer_feedback",
         "enigram_queries",
         "enigram_token_usage",
         "enigram_jobs",
@@ -404,3 +408,70 @@ async def test_the_owner_table_adds_up_every_workspace(pool, world, cfg):
     assert mine["tokens_today"] == 300
     assert mine["left_today"] == cfg.daily_token_budget - 300
     assert found["total"]["tokens_period"] == sum(r["tokens_period"] for r in found["workspaces"])
+
+
+async def _answer(pool, ws, question, *, at=NOW, found=True, origins=None, partly=0, **result):
+    extra = {
+        "origins": origins or {},
+        "diagnostics": {"repos_touched": ["org-app"]},
+        "verification": {
+            "sentences": [{"relation": "supports"}] + [{"relation": "partly"}] * partly
+        },
+    }
+    return await pool.fetchval(
+        "INSERT INTO enigram_queries (workspace, source, question, mode, found, result, "
+        "created_at) VALUES ($1, 'chat', $2, 'auto', $3, $4::jsonb, $5) RETURNING id",
+        ws,
+        question,
+        found,
+        json.dumps({"extra": extra, **result}),
+        at,
+    )
+
+
+async def test_weak_answers_has_one_row_per_signal_and_no_good_answer(pool, world):
+    ws, _ = world
+    chat = PostgresChat(pool, ws)
+    sources = [
+        {"origin": "document", "target": ""},
+        {"origin": "code", "target": ""},
+        {"origin": "code", "target": "4:src/a.ts#A.run"},
+    ]
+    good = await _answer(pool, ws, "good", origins={"code": 3, "unsupported": 1}, partly=0)
+    await _answer(pool, ws, "unanswered", found=False)
+    await _answer(pool, ws, "unsupported", origins={"code": 1, "unsupported": 1}, sources=sources)
+    await _answer(pool, ws, "partly", origins={"code": 2}, partly=1)
+    down = await _answer(pool, ws, "down", origins={"code": 2})
+    await _answer(pool, ws, "old", found=False, at=NOW - timedelta(days=40))
+    await _query(pool, ws, found=None, error="Connection error.")  # failed, no result at all
+    await chat.set_feedback(good, "ann", "up", "")
+    await chat.set_feedback(down, "ann", "down", "Wrong file")
+    await chat.set_feedback(down, "bob", "down", "")
+    await chat.set_feedback(down, "eve", "up", "Fine")
+
+    found = await weak_answers(PostgresStats(pool, ws), 30)
+
+    assert [(i["question"], i["reasons"]) for i in found["items"]] == [
+        ("down", ["down"]),
+        ("partly", ["partly"]),
+        ("unsupported", ["unsupported"]),
+        ("unanswered", ["unanswered"]),
+    ]
+    first, _, unsupported, _ = found["items"]
+    assert (first["down"], first["comments"], first["repos"]) == (2, ["Wrong file"], ["org-app"])
+    assert (first["target"], unsupported["target"]) == (None, "4:src/a.ts#A.run")
+    assert (unsupported["unsupported"], unsupported["sentences"]) == (1, 2)
+    assert not found["truncated"]
+
+
+async def test_weak_answers_stay_in_their_workspace_and_say_when_cut(pool, world, monkeypatch):
+    ws, _ = world
+    for n in range(3):
+        await _answer(pool, ws, f"q{n}", found=False)
+    monkeypatch.setattr("enigram.application.dashboard.WEAK_ANSWERS_MAX", 2)
+
+    cut = await weak_answers(PostgresStats(pool, ws), 30)
+    other = await weak_answers(PostgresStats(pool, f"{ws}_b"), 30)
+
+    assert [i["question"] for i in cut["items"]] == ["q2", "q1"] and cut["truncated"]
+    assert other["items"] == [] and not other["truncated"]

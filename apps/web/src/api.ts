@@ -819,6 +819,35 @@ export interface Stats {
 
 export const getStats = (days: number) => request<Stats>(`/stats?days=${days}`)
 
+// GET /stats/weak-answers: answers that show where a note or a document is missing.
+export type WeakReason = 'down' | 'unanswered' | 'unsupported' | 'partly'
+
+export interface WeakAnswer {
+  id: number // the query: its trace
+  source: string
+  question: string
+  created_at: string
+  found: boolean | null
+  sentences: number
+  unsupported: number // sentences without a source
+  partly: number // sentences their source backs only partly; 0 without VERIFY_ANSWERS
+  repos: string[] // the repositories the agent looked in
+  target: string | null // "repo:symbol" of the first cited symbol
+  down: number // readers
+  comments: string[]
+  reasons: WeakReason[]
+}
+
+export interface WeakAnswers {
+  days: number
+  since: string
+  truncated: boolean
+  items: WeakAnswer[]
+}
+
+export const getWeakAnswers = (days: number) =>
+  request<WeakAnswers>(`/stats/weak-answers?days=${days}`)
+
 // GET /stats/repos and /stats/repos/{id} (plan item 6, D2b).
 export type RemoteStatus = 'current' | 'behind' | 'unreachable' | 'unchecked'
 

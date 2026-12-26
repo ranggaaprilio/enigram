@@ -32,6 +32,7 @@ import {
 } from '../api'
 import Answer from '../components/Answer'
 import { formatSecs, formatTime, modeLabel } from '../format'
+import { noteOnSymbol } from '../notes'
 
 function outcome(q: QuerySummary): ReactNode {
   if (q.error) return <StatusBadge status="failed">error</StatusBadge>
@@ -127,10 +128,7 @@ const noteLink = (kind: string, ref: string) => (
 // A code source resolved to a graph symbol can be annotated; a human source opens its note.
 function sourceLink(s: Source) {
   if (s.origin === 'code' && s.target) {
-    const at = s.target.indexOf(':')
-    const symbol = encodeURIComponent(s.target.slice(at + 1))
-    const to = `/knowledge?tab=notes&target_kind=symbol&repo=${s.target.slice(0, at)}&target_ref=${symbol}`
-    return <WsLink to={to}>Annotate</WsLink>
+    return <WsLink to={noteOnSymbol(s.target)}>Annotate</WsLink>
   }
   if (s.origin === 'human' && s.target) {
     return <WsLink to={`/knowledge?tab=notes&id=${s.target}`}>note#{s.target}</WsLink>

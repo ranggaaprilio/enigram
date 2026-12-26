@@ -18,7 +18,7 @@ The sidebar (a drawer on a phone) groups the pages:
 | **Overview** | Dashboard (the home page) |
 | **Answers** | Chat, Trace |
 | **Library** | Pipeline, Knowledge, Graph, Memory (contributors and up) |
-| **Review** | Inbox, with the number of waiting notes for maintainers |
+| **Review** | Inbox, with the number of waiting notes for maintainers; Weak answers (maintainers and up) |
 | **Settings** (admins) | Members, Agents, Setup |
 
 - **⌘K / Ctrl+K** (or *Search* in the top bar) opens a palette that goes to any page, switches
@@ -39,7 +39,8 @@ The sidebar (a drawer on a phone) groups the pages:
 
 1. **What needs a person**: proposals, re-checks, orphaned or conflicting notes, failed jobs.
    Each opens its page.
-2. **Questions**: asked, not answered, typical and slowest answer time, per day.
+2. **Questions**: asked, not answered (for maintainers a link to [Weak answers](#weak-answers)),
+   typical and slowest answer time, per day.
 3. **Answer quality**: where answer sentences come from, what questions were routed to.
 4. **Review coverage**: entry points with a current ✓, notes per type and status.
 5. **Knowledge**: documents per status, each repository's commit, index time and size.
@@ -190,6 +191,20 @@ re-checks, orphans, conflicts), each with what the code does now; a re-check sho
 was written against next to it. Maintainers verify, reject, relink or settle a conflict in place,
 one by one or several at once (tick them, then *Verify* the proposals or *Reject* them all;
 re-checks stay one by one). Others see the queue without the decisions.
+
+### Weak answers
+
+`/weak-answers` (maintainers and up) lists the questions of the last 7, 30 or 90 days that the
+sources did not answer well, grouped by the repository the agent looked in. An answer is listed
+when:
+
+- a reader gave it a thumb down (their comment shows, their name does not);
+- it was *not answered*: nothing in the sources, or the abstain guard replaced it;
+- at least half of its sentences lack full support: *no source*, or a source that shows only part
+  of the sentence (*partly backed*, only with `VERIFY_ANSWERS=on`).
+
+A question opens its trace; *Write a note* opens the note form, on the first symbol the answer
+cited when there is one. Rows leave the list when they fall out of the period.
 
 ## Settings
 

@@ -49,8 +49,9 @@ Tes PG di milestone ini butuh `ENIGRAM_TEST_PG_DSN` (lihat aturan di `improve-0-
   - jempol turun: dari 2.1.
 - **Tugas.** Daftar yang menggabungkan keempatnya, dikelompokkan per repo, bisa dibuka dari
   Dashboard. Dari satu baris: buka Trace, atau tulis note.
-- **Keputusan owner.** Siapa yang boleh melihatnya. Saran: maintainer ke atas, karena isinya
-  pertanyaan orang lain.
+- **Keputusan owner (2026-12-26).** Maintainer ke atas.
+- **Batas.** `[unsupported]` dan `partly` baru masuk daftar kalau bersama-sama minimal setengah
+  kalimat jawaban: satu kalimat saja ada di sekitar 60% jawaban umami.
 - **Verifikasi.** Tes PG: lima baris contoh (satu per sinyal, satu jawaban baik) menghasilkan
   tepat empat baris di daftar; tes halaman.
 - **Catatan.** Ini fondasi ide 5 di `ideas.md`, tanpa Slack atau email.
