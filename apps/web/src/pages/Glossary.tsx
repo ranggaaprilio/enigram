@@ -130,7 +130,7 @@ export default function Glossary() {
         <Empty>
           {needle || status
             ? 'No term matches.'
-            : 'No terms yet. Add one, or draft them from the flow summaries with `enigram terms draft`.'}
+            : 'No terms yet. Add the words your team uses and what they mean here.'}
         </Empty>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3 p-0">

@@ -44,6 +44,7 @@ import {
   type ChatSessionDetail,
   type QueryResult,
 } from '../api'
+import { useReadiness } from '../readiness'
 import { formatAgo } from '../format'
 import Answer from '@/components/Answer'
 import AnswerFeedback from '@/components/AnswerFeedback'
@@ -76,12 +77,6 @@ import { useWorkspacePath, WsLink } from '@/workspace'
 // follow-up sees the turns before it, whichever agent gave them; a message starting with @name
 // asks another agent, with several @names it is a panel (C3): up to PANEL_MAX agents answer at
 // once, side by side. Every answer has a trace. Shared sessions are read-only for others.
-const EXAMPLES = [
-  'Walk through POST /auth/refresh: what is checked?',
-  'Who may call the /users endpoints?',
-  'Where is the upload size limit set?',
-  'Which documents mention the release gate?',
-]
 // Until /chat/agents answers (and for an agent it no longer lists).
 const FALLBACK_AGENTS: ChatAgent[] = [{ name: 'auto', label: 'Auto', description: '', aliases: [] }]
 const muted = 'text-[13px] text-muted-foreground'
@@ -861,6 +856,8 @@ function Start(props: {
   onPick: (question: string) => void
 }) {
   const id = useId()
+  const readiness = useReadiness(true)
+  const adds = useAccess().can('maintainer')
   return (
     <div className="flex flex-col items-center gap-6 pt-6 text-center sm:pt-12">
       <div className="flex flex-col items-center gap-2">
@@ -873,6 +870,22 @@ function Start(props: {
           what was asked before in this chat.
         </p>
       </div>
+      {readiness && !readiness.ready && (
+        <p role="status" className="m-0 w-full rounded-md bg-card px-4 py-3">
+          {readiness.indexing > 0
+            ? 'The first sources are being indexed: answers come once that is done. '
+            : `Nothing is indexed yet, so there is nothing to answer from. ${
+                adds ? '' : 'A maintainer can add a repository or documents. '
+              }`}
+          <WsLink to="/pipeline">
+            {readiness.indexing > 0
+              ? 'See how far it is'
+              : adds
+                ? 'Add a repository or documents'
+                : 'Open Pipeline'}
+          </WsLink>
+        </p>
+      )}
       <div
         role="radiogroup"
         aria-label="Agent"
@@ -906,21 +919,23 @@ function Start(props: {
           )
         })}
       </div>
-      <div className="w-full text-left">
-        <p className={cn(muted, 'mt-0 mb-2')}>Try one of these:</p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {EXAMPLES.map((example) => (
-            <button
-              key={example}
-              type="button"
-              onClick={() => props.onPick(example)}
-              className="cursor-pointer rounded-lg border bg-card px-3 py-2.5 text-left text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              {example}
-            </button>
-          ))}
+      {readiness && readiness.examples.length > 0 && (
+        <div className="w-full text-left">
+          <p className={cn(muted, 'mt-0 mb-2')}>Try one of these:</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {readiness.examples.map((example) => (
+              <button
+                key={example}
+                type="button"
+                onClick={() => props.onPick(example)}
+                className="cursor-pointer rounded-lg border bg-card px-3 py-2.5 text-left text-sm [overflow-wrap:anywhere] transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                {example}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

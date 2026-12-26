@@ -85,7 +85,8 @@ async def test_a_job_that_waits_lets_others_past_and_starts_again_when_due(store
 
     waiting = await store.get_job(job.id)
     assert (waiting.status, waiting.error, waiting.started_at) == ("queued", "429", None)
-    assert 50 < (waiting.run_after - datetime.now(UTC)).total_seconds() <= 60
+    # Not exactly 60: the database's clock is not this process's.
+    assert 50 < (waiting.run_after - datetime.now(UTC)).total_seconds() < 70
     assert [j.id for j in await store.active_jobs()] == [job.id]
     other = await store.enqueue("index", {"book": "b"})
     assert (await store.claim()).id == other.id

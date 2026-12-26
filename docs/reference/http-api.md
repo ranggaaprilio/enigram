@@ -144,6 +144,7 @@ A follow-up sees the earlier answered turns (at most 6, 3000 tokens). Tokens cou
 
 | Endpoint | Does |
 |---|---|
+| `GET /readiness` | Whether the workspace can answer yet, as MCP [`check_readiness`](../guides/mcp.md#check_readiness), with `indexing` (index jobs queued or running), `asked` (a question was asked before) and `examples` (up to 4 questions about its own routes, pages and documents); calls no model |
 | `GET /stats?days=30` | The Dashboard's numbers for the last 1-90 UTC days: tokens per day and source against `DAILY_TOKEN_BUDGET` (per key for an `admin` only), questions per day with unanswered, errors and p50/p95 latency, answer routes and sentence origins, documents per status, repositories with size and last index, entry point ✓ coverage, notes per type and status, and what needs attention |
 | `GET /stats/weak-answers?days=30` | Maintainers and up: the newest 200 answers of the last 1-90 UTC days that need work, each with its `reasons`: `down` (a reader's thumb down, with `comments` but no names), `unanswered`, and, when at least half of the sentences lack full support, `unsupported` (no source) and `partly` (the source shows only part of it; needs `VERIFY_ANSWERS`). `repos` are the repositories the agent looked in, `target` the first cited symbol, `truncated` whether there are more |
 | `GET /stats/workspaces?days=30` | Owners only (403 otherwise): every workspace with tokens today against its `DAILY_TOKEN_BUDGET`, tokens and questions over the period, notes waiting and jobs failed in 7 days, and the totals |

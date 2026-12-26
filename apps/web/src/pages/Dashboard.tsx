@@ -11,8 +11,10 @@ import {
   type WorkspaceStats,
 } from '../api'
 import { formatSecs } from '../format'
+import { useReadiness } from '../readiness'
 import Empty from '@/components/Empty'
 import ErrorAlert from '@/components/ErrorAlert'
+import FirstSteps from '@/components/FirstSteps'
 import Loading from '@/components/Loading'
 import PageHeader from '@/components/PageHeader'
 import RepoTable from '@/components/RepoTable'
@@ -83,6 +85,7 @@ export default function Dashboard() {
   }, [days])
 
   const fresh = stats?.days === days ? stats : null
+  const readiness = useReadiness(fresh?.questions.asked === 0)
   return (
     <section>
       <PageHeader
@@ -106,6 +109,12 @@ export default function Dashboard() {
         }
       />
       {error && <ErrorAlert retry={!fresh}>{error}</ErrorAlert>}
+      {fresh && readiness && (
+        <FirstSteps
+          readiness={readiness}
+          failedJobs={fresh.attention.failed_jobs + fresh.attention.budget_exceeded_jobs}
+        />
+      )}
       {!fresh ? !error && <Loading rows={6} /> : <Panels stats={fresh} />}
       {fresh && access.owner && <AllWorkspaces days={days} current={fresh.workspace} />}
     </section>
@@ -117,19 +126,7 @@ function Panels({ stats }: { stats: Stats }) {
   const access = useAccess()
   const documents = Object.values(knowledge.documents).reduce((a, b) => a + b, 0)
   if (questions.asked === 0 && knowledge.repos.length === 0 && documents === 0) {
-    return (
-      <Empty
-        action={
-          <Button asChild size="sm" variant="secondary">
-            <WsLink to="/pipeline" className="hover:no-underline">
-              Add documents or a repository
-            </WsLink>
-          </Button>
-        }
-      >
-        Nothing to count yet: no documents, no repositories and no questions in this workspace.
-      </Empty>
-    )
+    return <Empty>Nothing to count yet: no documents, no repositories and no questions.</Empty>
   }
   const days = windowDays(stats.since, stats.days)
   const inbox =

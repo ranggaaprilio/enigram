@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -242,6 +242,52 @@ describe('Chat', () => {
     const messages = await screen.findByRole('list', { name: 'Conversation' })
     await userEvent.click(within(messages).getByRole('button', { name: 'Copy answer' }))
     expect(writeText).toHaveBeenCalledWith(ANSWER.text)
+  })
+
+  describe('a new chat', () => {
+    const readiness = { ready: false, indexing: 0, asked: false, examples: [] as string[] }
+    const open = (body: object, role: Role = 'maintainer') => {
+      mockFetch({
+        'GET /api/chat/sessions': { body: [] },
+        'GET /api/readiness': { body: { ...readiness, ...body } },
+      })
+      renderAt('/chat', role)
+    }
+
+    it('says that nothing is indexed and links to Pipeline', async () => {
+      open({})
+      expect(await screen.findByText(/Nothing is indexed yet/)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Add a repository or documents' })).toHaveAttribute(
+        'href',
+        '/pipeline',
+      )
+      expect(screen.queryByText('Try one of these:')).toBeNull()
+    })
+
+    it('tells a viewer to ask a maintainer', async () => {
+      open({}, 'viewer')
+      expect(await screen.findByText(/A maintainer can add/)).toBeInTheDocument()
+    })
+
+    it('says that the first sources are being indexed, until they are', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        open({ indexing: 1 })
+        expect(await screen.findByText(/are being indexed/)).toBeInTheDocument()
+        mockFetch({
+          'GET /api/readiness': {
+            body: { ...readiness, ready: true, examples: ['What does GET /users return?'] },
+          },
+        })
+        await act(() => vi.advanceTimersByTimeAsync(5000))
+        expect(screen.queryByText(/are being indexed/)).toBeNull()
+        expect(
+          screen.getByRole('button', { name: 'What does GET /users return?' }),
+        ).toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('counts the characters left near the limit', async () => {

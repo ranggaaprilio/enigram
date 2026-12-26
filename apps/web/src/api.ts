@@ -821,6 +821,16 @@ export interface Stats {
 
 export const getStats = (days: number) => request<Stats>(`/stats?days=${days}`)
 
+// GET /readiness: whether the workspace can answer yet, and its first steps.
+export interface Readiness {
+  ready: boolean // something is indexed
+  indexing: number // index jobs queued or running
+  asked: boolean // a question was asked before
+  examples: string[] // questions about its own routes, pages and documents
+}
+
+export const getReadiness = () => request<Readiness>('/readiness')
+
 // GET /stats/weak-answers: answers that show where a note or a document is missing.
 export type WeakReason = 'down' | 'unanswered' | 'unsupported' | 'partly'
 

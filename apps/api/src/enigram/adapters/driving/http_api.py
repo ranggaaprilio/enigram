@@ -103,6 +103,7 @@ from enigram.application.memory import (
 )
 from enigram.application.ports import Deps, JobRepository, KnowledgeEngine
 from enigram.application.querying import answer_question
+from enigram.application.readiness import first_steps
 from enigram.application.repo_auth import check_token, save_token
 from enigram.application.repo_sync import check_ref, check_repo_url
 from enigram.application.review import review_queue
@@ -1375,6 +1376,12 @@ def create_app(
             limit=limit,
         )
         return [_note_json(n, summary=False) for n in notes]
+
+    @app.get("/readiness")
+    async def workspace_readiness(ws: Viewer) -> dict[str, Any]:
+        """Whether the workspace can answer yet (MCP check_readiness), what is being indexed, and
+        example questions made from its own routes, pages and documents; calls no model."""
+        return await first_steps(ws.code_graph, ws.index_state, ws.store, ws.decider is not None)
 
     @app.get("/stats")
     async def stats(
