@@ -218,6 +218,9 @@ class FakeCodeGraph:
         repo["remote_error"] = error
         repo["remote_checked_at"] = self.now
 
+    async def stored_graph(self, repo_id):
+        return dataclasses.replace(self.graphs[repo_id], report={})
+
     async def set_report(self, repo_id, report):
         self.repos[repo_id]["report"] = report
 

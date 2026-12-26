@@ -578,6 +578,10 @@ class CodeGraphRepository(Protocol):
         (url, ref) are gone; summaries stay (build_summaries prunes them)."""
         ...
 
+    async def stored_graph(self, repo_id: int) -> ParsedGraph:
+        """Everything replace_repo stored but the report (empty here), read at one moment."""
+        ...
+
     async def set_report(self, repo_id: int, report: dict[str, Any]) -> None: ...
 
     async def get_repo(self, url: str, ref: str | None) -> dict[str, Any] | None:

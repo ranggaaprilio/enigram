@@ -8,6 +8,7 @@ import pytest
 from code_fakes import SHA, agent_graph, fixture_graph
 
 from enigram.adapters.driven.postgres_code_graph import PostgresCodeGraph
+from enigram.application.graph_fingerprint import graph_fingerprint
 from enigram.domain.code import IMPLEMENTATION_CALL, CodeEdge, CodeFile, FlowSummary
 from enigram.domain.errors import EnigramError
 
@@ -48,6 +49,32 @@ async def test_replace_twice_keeps_counts_and_summaries(graph):
     assert (repo["ref"], repo["indexed_sha"], repo["report"]) == (None, SHA, parsed.report)
     await graph.set_report(repo_id, {"summaries": {"flows": 2}})
     assert (await graph.get_repo(URL, None))["report"] == {"summaries": {"flows": 2}}
+
+
+async def test_the_stored_graph_has_the_fingerprint_of_the_parsed_one(graph, pool):
+    parsed = agent_graph()
+    # Stored once, because a symbol, kind and route is one entry point.
+    parsed = replace(parsed, entrypoints=[*parsed.entrypoints, parsed.entrypoints[0]])
+    expected = graph_fingerprint(parsed)
+    repo_id = await graph.replace_repo(URL, None, SHA, [], parsed)
+
+    assert graph_fingerprint(await graph.stored_graph(repo_id)) == expected
+    # Indexed again, and another ref next to it: the same graph.
+    await graph.replace_repo(URL, None, "b" * 40, [], parsed)
+    other = await graph.replace_repo(URL, "v1", SHA, [], fixture_graph())
+    assert graph_fingerprint(await graph.stored_graph(repo_id)) == expected
+    assert graph_fingerprint(await graph.stored_graph(other)) != expected
+
+    # One edge moved in the database: same number of rows, another graph.
+    await pool.execute(
+        "UPDATE code_edges SET dst = $2 WHERE ctid = (SELECT min(ctid) FROM code_edges "
+        "WHERE repo_id = $1 AND dst <> $2)",
+        repo_id,
+        SERVICE,
+    )
+    moved = graph_fingerprint(await graph.stored_graph(repo_id))
+    assert (moved.edges.count, moved.symbols) == (expected.edges.count, expected.symbols)
+    assert moved.edges != expected.edges and moved.digest != expected.digest
 
 
 async def test_entrypoints_routes_and_symbol_lookups(graph):

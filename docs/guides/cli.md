@@ -18,6 +18,7 @@ Every command runs from the repository root as `uv run enigram <command>` (or
 | `report` | Rebuild the index quality report | [below](#quality-report) |
 | `query "<question>"` | Answer a question, with sources | [below](#ask-questions) |
 | `repo <url>` | Index one Git repository without the API | [Git repositories](repositories.md#from-the-command-line) |
+| `repo-fingerprint <url>` | Print the digest of a repository's stored code graph | [Compare two indexes](repositories.md#compare-two-indexes) |
 | `repo-key` | Print a new `REPO_CREDENTIALS_KEY` | [Private repositories](repositories.md#private-repositories) |
 | `annotations seed` | Seed notes from a YAML file | [Notes](notes.md#seed-notes-from-a-file) |
 | `annotations mine-git` | Propose notes from commit messages (chat tokens) | [Notes](notes.md#propose-notes-from-commit-messages) |

@@ -181,6 +181,18 @@ embeds only the summarised symbols. It also keeps a bare partial clone of the re
 `REPO_STORE` (default `DATA_DIR/repos`; blobs are fetched on first read), which the code agent
 reads from. An API whose `REPO_STORE` is empty clones the repository on its first code question.
 
+### Compare two indexes
+
+```bash
+uv run enigram repo-fingerprint <url> [--ref <ref>]
+```
+
+It prints one SHA-256 for the stored symbols, edges and entry points each, with their number, and one
+for the whole graph. Equal digests mean the same graph: each symbol has the same lines and code hash,
+and each edge joins the same two symbols. Summaries, embeddings, notes and the time of the index do
+not count, and nothing calls a model. Compare only digests that start with the same version, such as
+`eg-graph-v1`.
+
 ## Re-indexing on every commit
 
 Each index job compares the new commit with the previous index of the same URL and ref:
